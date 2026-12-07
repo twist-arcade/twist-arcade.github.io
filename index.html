@@ -2926,6 +2926,22 @@
           };
           const LBL = LBL_ALL[state.lang] || LBL_ALL.en;
           const RTL = state.lang !== 'en';
+          // levels: the harder the level, the faster and smarter the opponent, and the bigger the reward
+          // (coins and XP are calculated from the score, so a higher multiplier means more of both)
+          const LEVELS = [
+            { color: '#22c55e', mult: 1,   oSpeed: 1.1, missBase: 0.14, missUp: 0.02,  missMax: 0.45, tOpp: 1.25, tMe: 1.2,  tMin: 0.7,  rallyUp: 0.02,  oReach: 0.34, aim: [0.1, 0.4] },
+            { color: '#0ea5e9', mult: 1.5, oSpeed: 1.5, missBase: 0.05, missUp: 0.012, missMax: 0.3,  tOpp: 1.05, tMe: 1.0,  tMin: 0.55, rallyUp: 0.025, oReach: 0.32, aim: [0.2, 0.6] },
+            { color: '#f97316', mult: 2,   oSpeed: 2.0, missBase: 0.03, missUp: 0.008, missMax: 0.18, tOpp: 0.88, tMe: 0.9,  tMin: 0.5,  rallyUp: 0.02,  oReach: 0.32, aim: [0.35, 0.5] },
+            { color: '#e11d48', mult: 3,   oSpeed: 2.6, missBase: 0.02, missUp: 0.005, missMax: 0.1,  tOpp: 0.74, tMe: 0.8,  tMin: 0.45, rallyUp: 0.015, oReach: 0.32, aim: [0.45, 0.45] }
+          ];
+          const LVL_TXT = ({
+            he: { title: 'בחר שלב', names: ['קל', 'בינוני', 'קשה', 'אקסטרה קשה'], reward: m => `נקודות ו־\u2066XP ×${m}\u2069`, keys: 'אפשר גם במקשים 1–4' },
+            en: { title: 'Choose a level', names: ['Easy', 'Medium', 'Hard', 'Extra Hard'], reward: m => `Points & XP x${m}`, keys: 'Keys 1–4 work too' },
+            ar: { title: 'اختر المستوى', names: ['سهل', 'متوسط', 'صعب', 'صعب جدًا'], reward: m => `النقاط و\u2066XP ×${m}\u2069`, keys: 'يمكنك أيضًا استخدام المفاتيح 1–4' }
+          })[state.lang] || { title: 'Choose a level', names: ['Easy', 'Medium', 'Hard', 'Extra Hard'], reward: m => `Points & XP x${m}`, keys: 'Keys 1–4 work too' };
+          let LV = LEVELS[1], lvIndex = 1, hover = -1;
+          try { const saved = parseInt(localStorage.getItem('twist_pong_level'), 10); if (saved >= 0 && saved < 4) hover = saved; } catch (e) { /* storage unavailable */ }
+          const pts = base => Math.round(base * LV.mult);
           stage.innerHTML = `<div class="text-center mb-2 font-black text-sky-300" id="pngScore">Score: 0</div><canvas id="pngCvs" width="880" height="640" class="game-canvas"></canvas>`;
           const cvs = document.getElementById('pngCvs'), ctx = cvs.getContext('2d');
           ctx.setTransform(2, 0, 0, 2, 0, 0); // sharp drawing: 2x pixels, same on-screen size
@@ -2958,7 +2974,7 @@
           const ball = { x: 0, z: 0, h: 0.3, vx: 0, vz: 0, vh: 0 };
           const me = { x: 0, tx: 0, h: 0.22, swing: 0 };
           const opp = { x: 0, h: 0.25, swing: 0, willMiss: false, aim: 0 };
-          let score = 0, rally = 0, myPts = 0, oppPts = 0, mode = 'serve', modeT = 0, alive = true;
+          let score = 0, rally = 0, myPts = 0, oppPts = 0, mode = 'menu', modeT = 0, alive = true;
           let excite = 0, flash = '', flashSub = '', flashColor = '#fbbf24', flashT = 0, decided = false, time = 0, won = false;
           function say(title, sub, color, sec) { flash = title; flashSub = sub; flashColor = color; flashT = sec; }
           const keys = { L: false, R: false };
@@ -2975,29 +2991,47 @@
           function serve() {
             if (mode !== 'serve') return;
             mode = 'rally'; me.swing = 1; SoundEngine.click();
-            launch(clamp(-me.x * 0.5 + (Math.random() - 0.5) * 0.6, -0.7, 0.7), 0.72 + Math.random() * 0.15, 1.05 / getSpeedMult());
+            launch(clamp(-me.x * 0.5 + (Math.random() - 0.5) * 0.6, -0.7, 0.7), 0.72 + Math.random() * 0.15, (LV.tMe + 0.05) / getSpeedMult());
             rollOppMiss();
           }
           function rollOppMiss() {
-            opp.willMiss = Math.random() < Math.min(0.3, 0.05 + rally * 0.012);
+            opp.willMiss = Math.random() < Math.min(LV.missMax, LV.missBase + rally * LV.missUp);
             opp.aim = (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 0.2);
+          }
+
+          // --- level menu: four buttons drawn on the canvas
+          const BTN = [0, 1, 2, 3].map(i => ({ x: (i % 2 === 1) !== RTL ? CX + 8 : CX - 178, y: i < 2 ? 96 : 166, w: 170, h: 62 }));
+          function btnAt(px, py) { return BTN.findIndex(b => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h); }
+          function chooseLevel(i) {
+            if (mode !== 'menu' || i < 0 || i > 3) return;
+            lvIndex = i; LV = LEVELS[i]; SoundEngine.click();
+            try { localStorage.setItem('twist_pong_level', String(i)); } catch (e) { /* storage unavailable */ }
+            startServe();
+          }
+          function canvasPoint(e) {
+            const r = cvs.getBoundingClientRect();
+            return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
           }
 
           // --- controls: mouse / finger / arrow keys, tap or SPACE to serve
           cvs.addEventListener('pointermove', e => {
-            const r = cvs.getBoundingClientRect();
-            const sx = ((e.clientX - r.left) / r.width) * W;
-            me.tx = clamp((sx - CX) / HW, -1.3, 1.3);
+            const p = canvasPoint(e);
+            if (mode === 'menu') { const i = btnAt(p.x, p.y); if (i >= 0) hover = i; cvs.style.cursor = i >= 0 ? 'pointer' : ''; return; }
+            cvs.style.cursor = '';
+            me.tx = clamp((p.x - CX) / HW, -1.3, 1.3);
           });
           cvs.addEventListener('pointerdown', e => {
-            const r = cvs.getBoundingClientRect();
-            me.tx = clamp((((e.clientX - r.left) / r.width) * W - CX) / HW, -1.3, 1.3);
+            const p = canvasPoint(e);
+            if (mode === 'menu') { chooseLevel(btnAt(p.x, p.y)); return; }
+            me.tx = clamp((p.x - CX) / HW, -1.3, 1.3);
             serve();
           });
           const onKey = e => {
             const down = e.type === 'keydown';
             if (e.key === 'ArrowLeft') { keys.L = down; e.preventDefault(); }
             else if (e.key === 'ArrowRight') { keys.R = down; e.preventDefault(); }
+            else if (down && mode === 'menu' && e.key >= '1' && e.key <= '4') { e.preventDefault(); chooseLevel(Number(e.key) - 1); }
+            else if (down && mode === 'menu' && e.key === 'Enter' && hover >= 0) { e.preventDefault(); chooseLevel(hover); }
             else if (down && (e.key === ' ' || e.key === 'ArrowUp')) { e.preventDefault(); serve(); }
           };
           window.addEventListener('keydown', onKey);
@@ -3013,6 +3047,11 @@
             if (keys.R) me.tx = clamp(me.tx + 2.4 * dt, -1.3, 1.3);
             me.x += (me.tx - me.x) * Math.min(1, dt * 16);
 
+            if (mode === 'menu') {
+              ball.x = 0; ball.z = 0.25; ball.h = -2; // hidden while choosing a level
+              opp.x += (Math.sin(time * 0.8) * 0.3 - opp.x) * Math.min(1, dt * 2);
+              return;
+            }
             if (mode === 'serve') {
               ball.x = me.x; ball.z = -0.03; ball.h = 0.3 + Math.abs(Math.sin(modeT * 3.2)) * 0.18;
               me.h = 0.22;
@@ -3038,7 +3077,7 @@
               oTarget = ball.x + ball.vx * Math.max(0, tArr) + (opp.willMiss ? opp.aim : 0);
               if (ball.z > 0.7) opp.h += (clamp(ball.h, 0.05, 0.6) - opp.h) * Math.min(1, dt * 8);
             } else { opp.h += (0.25 - opp.h) * Math.min(1, dt * 4); }
-            const oSpeed = 1.5 + Math.min(rally, 20) * 0.05;
+            const oSpeed = LV.oSpeed + Math.min(rally, 20) * 0.05;
             opp.x += clamp(oTarget - opp.x, -oSpeed * dt, oSpeed * dt);
             opp.x = clamp(opp.x, -1.25, 1.25);
 
@@ -3051,17 +3090,17 @@
 
             // the ball reaches the opponent
             if (ball.vz > 0 && pz < 1.02 && ball.z >= 1.02) {
-              if (Math.abs(opp.x - ball.x) < 0.32 && !opp.willMiss) {
+              if (Math.abs(opp.x - ball.x) < LV.oReach && !opp.willMiss) {
                 ball.z = 1.02; opp.swing = 1; SoundEngine.click();
                 const away = me.x > 0 ? -1 : 1;
-                const xt = clamp(away * (0.2 + Math.random() * 0.6) + (Math.random() - 0.5) * 0.5, -0.85, 0.85);
-                launch(xt, 0.12 + Math.random() * 0.28, Math.max(0.55, 1.05 - rally * 0.025) / mult);
+                const xt = clamp(away * (LV.aim[0] + Math.random() * LV.aim[1]) + (Math.random() - 0.5) * 0.5, -0.88, 0.88);
+                launch(xt, 0.12 + Math.random() * 0.28, Math.max(LV.tMin, LV.tOpp - rally * LV.rallyUp) / mult);
                 decided = false;
               } else {
                 // opponent missed: your point
-                myPts++; score += 20; excite = 1; modeT = 0;
+                myPts++; score += pts(20); excite = 1; modeT = 0;
                 if (myPts >= WIN_AT) {
-                  won = true; score += 100; SoundEngine.win();
+                  won = true; score += pts(100); SoundEngine.win();
                   say(LBL.win, '', '#fbbf24', 2.4); mode = 'over';
                 } else {
                   SoundEngine.score();
@@ -3074,11 +3113,11 @@
             if (ball.vz < 0 && pz > 0 && ball.z <= 0 && !decided) {
               decided = true;
               if (Math.abs(me.x - ball.x) < 0.3 && ball.h > -0.12) {
-                rally++; score += 10; setScore(); SoundEngine.click(); me.swing = 1;
+                rally++; score += pts(10); setScore(); SoundEngine.click(); me.swing = 1;
                 ball.z = 0;
                 const off = (ball.x - me.x) / 0.3; // hit with the edge of the paddle to aim sideways
                 const xt = clamp(ball.x * 0.3 + off * 0.75 + (Math.random() - 0.5) * 0.12, -0.88, 0.88);
-                launch(xt, 0.72 + Math.random() * 0.2, Math.max(0.55, 1.0 - rally * 0.02) / mult);
+                launch(xt, 0.72 + Math.random() * 0.2, Math.max(LV.tMin, LV.tMe - rally * LV.rallyUp * 0.8) / mult);
                 rollOppMiss();
               }
             }
@@ -3282,6 +3321,13 @@
             const tw = ctx.measureText(LBL.target).width + 12;
             ctx.beginPath(); ctx.roundRect(CX - tw / 2, 32, tw, 13, 6); ctx.fill();
             ctx.fillStyle = '#fde68a'; ctx.fillText(LBL.target, CX, 39);
+            if (mode !== 'menu') {
+              const lt = `${LVL_TXT.names[lvIndex]} · \u2066×${LV.mult}\u2069`;
+              ctx.font = 'bold 10px system-ui, sans-serif';
+              const lw = ctx.measureText(lt).width + 14;
+              ctx.fillStyle = LV.color; ctx.beginPath(); ctx.roundRect(8, 8, lw, 16, 8); ctx.fill();
+              ctx.fillStyle = '#ffffff'; ctx.fillText(lt, 8 + lw / 2, 16.5);
+            }
             if (mode === 'serve') {
               ctx.font = 'bold 12px system-ui, sans-serif';
               const w = ctx.measureText(LBL.serve).width + 20;
@@ -3304,6 +3350,32 @@
             }
             ctx.direction = 'ltr';
           }
+          function drawMenu() {
+            ctx.fillStyle = 'rgba(2,6,23,0.74)'; ctx.fillRect(0, 48, W, H - 48);
+            ctx.direction = RTL ? 'rtl' : 'ltr';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.font = 'bold 22px system-ui, sans-serif'; ctx.fillStyle = '#ffffff';
+            ctx.fillText(LVL_TXT.title, CX, 74);
+            BTN.forEach((b, i) => {
+              const L = LEVELS[i], on = i === hover;
+              ctx.fillStyle = on ? L.color : 'rgba(15,23,42,0.92)';
+              ctx.strokeStyle = L.color; ctx.lineWidth = on ? 3 : 2;
+              ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 14); ctx.fill(); ctx.stroke();
+              ctx.fillStyle = '#ffffff'; ctx.font = 'bold 17px system-ui, sans-serif';
+              ctx.fillText(LVL_TXT.names[i], b.x + b.w / 2, b.y + 17);
+              ctx.font = '13px system-ui, sans-serif'; ctx.fillStyle = on ? '#ffffff' : '#facc15';
+              ctx.direction = 'ltr';
+              ctx.fillText(RTL ? '☆'.repeat(3 - i) + '★'.repeat(i + 1) : '★'.repeat(i + 1) + '☆'.repeat(3 - i), b.x + b.w / 2, b.y + 35);
+              ctx.direction = RTL ? 'rtl' : 'ltr';
+              ctx.font = 'bold 10.5px system-ui, sans-serif'; ctx.fillStyle = on ? '#ffffff' : '#cbd5e1';
+              ctx.fillText(LVL_TXT.reward(L.mult), b.x + b.w / 2, b.y + 51);
+              ctx.font = 'bold 9px system-ui, sans-serif'; ctx.fillStyle = on ? 'rgba(255,255,255,0.85)' : 'rgba(148,163,184,0.8)';
+              ctx.direction = 'ltr'; ctx.fillText(String(i + 1), RTL ? b.x + b.w - 12 : b.x + 12, b.y + 12); ctx.direction = RTL ? 'rtl' : 'ltr';
+            });
+            ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = '#94a3b8';
+            ctx.fillText(LVL_TXT.keys, CX, 248);
+            ctx.direction = 'ltr';
+          }
           function draw() {
             drawArena();
             const ballBehind = ball.z > 1 && ball.h < 0;
@@ -3316,6 +3388,7 @@
             if (!ballBehind && ball.z <= 0.5) drawBall();
             drawMe();
             drawHud();
+            if (mode === 'menu') drawMenu();
           }
 
           let last = performance.now();
@@ -3327,8 +3400,7 @@
             draw();
             requestAnimationFrame(loop);
           }
-          startServe();
-          requestAnimationFrame(loop);
+          requestAnimationFrame(loop); // starts on the level menu
           activeCleanup = () => { alive = false; window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); };
           return;
         }
