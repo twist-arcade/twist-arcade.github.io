@@ -2910,38 +2910,391 @@
           return;
         }
 
-        // 2. CYBER PADDLE
+        // 2. PING PONG — realistic arena: table in perspective, two players, a crowd
         if (id === 'pong') {
-          stage.innerHTML = `<div class="text-center mb-2 font-black text-sky-300" id="pngScore">Score: 0</div><canvas id="pngCvs" width="440" height="320" class="game-canvas"></canvas>`;
+          const LBL = ({
+            he: { you: 'אתה', cpu: 'יריב', serve: 'לחיצה או רווח להגשה', point: 'נקודה!', miss: 'פספסת' },
+            en: { you: 'YOU', cpu: 'CPU', serve: 'Tap or SPACE to serve', point: 'Point!', miss: 'Missed' },
+            ar: { you: 'أنت', cpu: 'الخصم', serve: 'اضغط أو مسافة للإرسال', point: 'نقطة!', miss: 'فاتتك' }
+          })[state.lang] || { you: 'YOU', cpu: 'CPU', serve: 'Tap or SPACE to serve', point: 'Point!', miss: 'Missed' };
+          stage.innerHTML = `<div class="text-center mb-2 font-black text-sky-300" id="pngScore">Score: 0</div><canvas id="pngCvs" width="880" height="640" class="game-canvas"></canvas>`;
           const cvs = document.getElementById('pngCvs'), ctx = cvs.getContext('2d');
-          let px = 180, bx = 220, by = 160, vx = 3.2, vy = 3.4, score = 0, alive = true;
+          ctx.setTransform(2, 0, 0, 2, 0, 0); // sharp drawing: 2x pixels, same on-screen size
+          ctx.direction = 'ltr'; // the page is right-to-left in Hebrew/Arabic; the scoreboard must not flip
+          const W = 440, H = 320;
+
+          // --- projection: x = across the table (-1..1), z = along it (0 near you, 1 far), h = height above the table
+          const HOR = 52, YN = 262, CX = 220, HW = 150, HS = 150;
+          const sc = z => 1 / (1 + 0.75 * z);
+          const P = (x, z, h = 0) => { const s = sc(z); return { x: CX + x * HW * s, y: HOR + (YN - HOR) * s - h * HS * s, s }; };
+          const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+          // --- crowd (drawn in code; no pictures)
+          const shirts = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#f8fafc', '#14b8a6', '#facc15', '#64748b', '#0ea5e9', '#f97316'];
+          const skins = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#d4a373'];
+          const hairs = ['#1f140c', '#3b2a1d', '#6b4423', '#a0522d', '#111111', '#d6b370', '#9ca3af'];
+          const pick = a => a[Math.floor(Math.random() * a.length)];
+          const crowd = [];
+          for (let r = 0; r < 5; r++) {
+            const y = 100 - r * 19, sz = 1 - r * 0.09, gap = 14 * sz;
+            for (let x = 4 + (r % 2) * gap / 2; x < W; x += gap * (0.85 + Math.random() * 0.3)) {
+              if (Math.random() < 0.07) continue; // an empty seat
+              crowd.push({ x, y, sz, shirt: pick(shirts), skin: pick(skins), hair: pick(hairs), ph: Math.random() * 6.28, fan: Math.random() < 0.18 });
+            }
+          }
+          crowd.sort((a, b) => a.y - b.y);
+
+          // --- game state
+          const G = 2.6;
+          const ball = { x: 0, z: 0, h: 0.3, vx: 0, vz: 0, vh: 0 };
+          const me = { x: 0, tx: 0, h: 0.22, swing: 0 };
+          const opp = { x: 0, h: 0.25, swing: 0, willMiss: false, aim: 0 };
+          let score = 0, rally = 0, myPts = 0, oppPts = 0, mode = 'serve', modeT = 0, alive = true;
+          let excite = 0, flash = '', flashT = 0, decided = false, time = 0;
+          const keys = { L: false, R: false };
+
+          function setScore() { document.getElementById('pngScore').textContent = `Score: ${score}`; }
+          function launch(xt, zt, T) {
+            ball.vx = (xt - ball.x) / T; ball.vz = (zt - ball.z) / T;
+            ball.vh = (0 - ball.h + 0.5 * G * T * T) / T;
+          }
+          function startServe() {
+            mode = 'serve'; modeT = 0; rally = 0; decided = false;
+            ball.x = me.x; ball.z = -0.03; ball.h = 0.3; ball.vx = ball.vz = ball.vh = 0;
+          }
+          function serve() {
+            if (mode !== 'serve') return;
+            mode = 'rally'; me.swing = 1; SoundEngine.click();
+            launch(clamp(-me.x * 0.5 + (Math.random() - 0.5) * 0.6, -0.7, 0.7), 0.72 + Math.random() * 0.15, 1.05 / getSpeedMult());
+            rollOppMiss();
+          }
+          function rollOppMiss() {
+            opp.willMiss = Math.random() < Math.min(0.3, 0.05 + rally * 0.012);
+            opp.aim = (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 0.2);
+          }
+
+          // --- controls: mouse / finger / arrow keys, tap or SPACE to serve
           cvs.addEventListener('pointermove', e => {
             const r = cvs.getBoundingClientRect();
-            px = Math.max(0, Math.min(350, ((e.clientX - r.left) / r.width) * 440 - 45)); // FIX: paddle stays on screen
+            const sx = ((e.clientX - r.left) / r.width) * W;
+            me.tx = clamp((sx - CX) / HW, -1.3, 1.3);
           });
-          function loop() {
-            if (!alive) return;
+          cvs.addEventListener('pointerdown', e => {
+            const r = cvs.getBoundingClientRect();
+            me.tx = clamp((((e.clientX - r.left) / r.width) * W - CX) / HW, -1.3, 1.3);
+            serve();
+          });
+          const onKey = e => {
+            const down = e.type === 'keydown';
+            if (e.key === 'ArrowLeft') { keys.L = down; e.preventDefault(); }
+            else if (e.key === 'ArrowRight') { keys.R = down; e.preventDefault(); }
+            else if (down && (e.key === ' ' || e.key === 'ArrowUp')) { e.preventDefault(); serve(); }
+          };
+          window.addEventListener('keydown', onKey);
+          window.addEventListener('keyup', onKey);
+
+          // --- physics step
+          function step(dt) {
+            time += dt; modeT += dt;
+            excite = Math.max(0, excite - dt * 0.7);
+            flashT = Math.max(0, flashT - dt);
+            me.swing = Math.max(0, me.swing - dt * 4); opp.swing = Math.max(0, opp.swing - dt * 4);
+            if (keys.L) me.tx = clamp(me.tx - 2.4 * dt, -1.3, 1.3);
+            if (keys.R) me.tx = clamp(me.tx + 2.4 * dt, -1.3, 1.3);
+            me.x += (me.tx - me.x) * Math.min(1, dt * 16);
+
+            if (mode === 'serve') {
+              ball.x = me.x; ball.z = -0.03; ball.h = 0.3 + Math.abs(Math.sin(modeT * 3.2)) * 0.18;
+              me.h = 0.22;
+              if (modeT > 2.2) serve();
+              opp.x += (0 - opp.x) * Math.min(1, dt * 3);
+              return;
+            }
+            if (mode === 'point' || mode === 'over') {
+              if (mode === 'point' && modeT > 1.2) startServe();
+              if (mode === 'over' && modeT > 1.0) { alive = false; finishGameRound('pong', score); return; }
+            }
+
+            const pz = ball.z;
+            ball.x += ball.vx * dt; ball.z += ball.vz * dt; ball.h += ball.vh * dt; ball.vh -= G * dt;
+            const overTable = Math.abs(ball.x) <= 1 && ball.z >= 0 && ball.z <= 1;
+            if (ball.h <= 0 && ball.vh < 0 && overTable) { ball.h = 0; ball.vh = -ball.vh * 0.8; }
+            if (ball.h <= -0.5 && ball.vh < 0) { ball.h = -0.5; ball.vh = -ball.vh * 0.45; ball.vx *= 0.7; ball.vz *= 0.7; }
+
+            // opponent: runs to where the ball will arrive (sometimes misjudges)
+            let oTarget = 0;
+            if (ball.vz > 0 && mode === 'rally') {
+              const tArr = (1.02 - ball.z) / ball.vz;
+              oTarget = ball.x + ball.vx * Math.max(0, tArr) + (opp.willMiss ? opp.aim : 0);
+              if (ball.z > 0.7) opp.h += (clamp(ball.h, 0.05, 0.6) - opp.h) * Math.min(1, dt * 8);
+            } else { opp.h += (0.25 - opp.h) * Math.min(1, dt * 4); }
+            const oSpeed = 1.5 + Math.min(rally, 20) * 0.05;
+            opp.x += clamp(oTarget - opp.x, -oSpeed * dt, oSpeed * dt);
+            opp.x = clamp(opp.x, -1.25, 1.25);
+
+            // my paddle rises to meet the ball when it comes close
+            if (ball.vz < 0 && ball.z < 0.45 && mode === 'rally') me.h += (clamp(ball.h, 0.05, 0.6) - me.h) * Math.min(1, dt * 10);
+            else me.h += (0.22 - me.h) * Math.min(1, dt * 4);
+
+            if (mode !== 'rally') return;
             const mult = getSpeedMult();
-            bx += vx * mult; by += vy * mult;
-            if (bx < 8 || bx > 432) vx *= -1;
-            if (by < 8) vy *= -1;
-            if (by > 286 && bx > px && bx < px + 90 && vy > 0) {
-              vy = -Math.abs(vy) * 1.04;
-              score += 10;
-              SoundEngine.score();
-              document.getElementById('pngScore').textContent = `Score: ${score}`;
+
+            // the ball reaches the opponent
+            if (ball.vz > 0 && pz < 1.02 && ball.z >= 1.02) {
+              if (Math.abs(opp.x - ball.x) < 0.32 && !opp.willMiss) {
+                ball.z = 1.02; opp.swing = 1; SoundEngine.click();
+                const away = me.x > 0 ? -1 : 1;
+                const xt = clamp(away * (0.2 + Math.random() * 0.6) + (Math.random() - 0.5) * 0.5, -0.85, 0.85);
+                launch(xt, 0.12 + Math.random() * 0.28, Math.max(0.55, 1.05 - rally * 0.025) / mult);
+                decided = false;
+              } else {
+                // opponent missed: your point
+                myPts++; score += 20; setScore(); SoundEngine.score();
+                excite = 1; flash = LBL.point; flashT = 1.1; mode = 'point'; modeT = 0;
+              }
             }
-            if (by > 320) {
-              if (consumeShieldIfAvailable()) { by = 120; vy = -3.4; }
-              else { alive = false; finishGameRound('pong', score); return; }
+            // the ball reaches you
+            if (ball.vz < 0 && pz > 0 && ball.z <= 0 && !decided) {
+              decided = true;
+              if (Math.abs(me.x - ball.x) < 0.3 && ball.h > -0.12) {
+                rally++; score += 10; setScore(); SoundEngine.click(); me.swing = 1;
+                ball.z = 0;
+                const off = (ball.x - me.x) / 0.3; // hit with the edge of the paddle to aim sideways
+                const xt = clamp(ball.x * 0.3 + off * 0.75 + (Math.random() - 0.5) * 0.12, -0.88, 0.88);
+                launch(xt, 0.72 + Math.random() * 0.2, Math.max(0.55, 1.0 - rally * 0.02) / mult);
+                rollOppMiss();
+              }
             }
-            ctx.fillStyle = '#090e1c'; ctx.fillRect(0, 0, 440, 320);
-            ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.roundRect(px, 294, 90, 12, 6); ctx.fill();
-            ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(bx, by, 8, 0, Math.PI * 2); ctx.fill();
+            // you missed
+            if (ball.vz < 0 && ball.z < -0.35) {
+              oppPts++; SoundEngine.hit(); flash = LBL.miss; flashT = 1.1; modeT = 0;
+              if (consumeShieldIfAvailable()) mode = 'point';
+              else mode = 'over';
+            }
+          }
+
+          // --- drawing
+          function person(x, y, sz, p, jump, armsUp) {
+            const yy = y - jump;
+            ctx.fillStyle = p.shirt;
+            ctx.beginPath(); ctx.roundRect(x - 6 * sz, yy - 1 * sz, 12 * sz, 14 * sz, 4 * sz); ctx.fill();
+            if (armsUp) {
+              ctx.strokeStyle = p.skin; ctx.lineWidth = 2 * sz; ctx.lineCap = 'round';
+              ctx.beginPath(); ctx.moveTo(x - 5 * sz, yy + 1 * sz); ctx.lineTo(x - 8 * sz, yy - 9 * sz);
+              ctx.moveTo(x + 5 * sz, yy + 1 * sz); ctx.lineTo(x + 8 * sz, yy - 9 * sz); ctx.stroke();
+            }
+            ctx.fillStyle = p.skin;
+            ctx.beginPath(); ctx.arc(x, yy - 5 * sz, 4.3 * sz, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = p.hair;
+            ctx.beginPath(); ctx.arc(x, yy - 6 * sz, 4.4 * sz, Math.PI, Math.PI * 2); ctx.fill();
+          }
+          function drawArena() {
+            // roof and lights
+            const roof = ctx.createLinearGradient(0, 0, 0, 120);
+            roof.addColorStop(0, '#05070f'); roof.addColorStop(1, '#161e33');
+            ctx.fillStyle = roof; ctx.fillRect(0, 0, W, 120);
+            for (let i = 0; i < 5; i++) {
+              const lx = 44 + i * 88;
+              const g = ctx.createRadialGradient(lx, 4, 0, lx, 4, 40);
+              g.addColorStop(0, 'rgba(255,250,230,0.55)'); g.addColorStop(1, 'rgba(255,250,230,0)');
+              ctx.fillStyle = g; ctx.fillRect(lx - 40, 0, 80, 44);
+              ctx.fillStyle = '#fffbe8'; ctx.fillRect(lx - 9, 0, 18, 3);
+            }
+            // seat tiers
+            for (let r = 0; r < 5; r++) {
+              ctx.fillStyle = r % 2 ? '#1c2438' : '#232d45';
+              ctx.fillRect(0, 100 - r * 19 + 3, W, 16);
+            }
+            // spectators (they jump and raise their arms after a point)
+            crowd.forEach(p => {
+              const bob = Math.sin(time * 2 + p.ph) * 0.6;
+              const jump = excite > 0.05 ? Math.abs(Math.sin(time * 9 + p.ph)) * 4 * excite : 0;
+              person(p.x, p.y + bob, p.sz, p, jump, p.fan || excite > 0.3);
+            });
+            // camera flashes
+            if (Math.random() < 0.02 + excite * 0.15) {
+              const fx = Math.random() * W, fy = 20 + Math.random() * 80;
+              const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, 9);
+              g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+              ctx.fillStyle = g; ctx.fillRect(fx - 9, fy - 9, 18, 18);
+            }
+            // advertising boards
+            ctx.fillStyle = '#0b1530'; ctx.fillRect(0, 112, W, 22);
+            for (let i = 0; i < 6; i++) {
+              ctx.fillStyle = i % 2 ? '#0e7490' : '#1d4ed8';
+              ctx.fillRect(i * 74 + 1, 114, 72, 18);
+            }
+            ctx.fillStyle = '#ffffff'; ctx.font = 'bold 8.5px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            for (let i = 0; i < 6; i++) ctx.fillText(i % 2 ? 'TWIST OPEN' : 'TWIST ARCADE', i * 74 + 37, 123.5);
+            // floor
+            const fl = ctx.createLinearGradient(0, 134, 0, H);
+            fl.addColorStop(0, '#4a1620'); fl.addColorStop(1, '#8f2b37');
+            ctx.fillStyle = fl; ctx.fillRect(0, 134, W, H - 134);
+            ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1;
+            for (let i = -4; i <= 4; i++) {
+              const a = P(i * 0.55, 1.6, -0.5), b = P(i * 0.9, -0.5, -0.5);
+              ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+            }
+            // light pool over the playing area
+            const sp = ctx.createRadialGradient(CX, 215, 10, CX, 215, 210);
+            sp.addColorStop(0, 'rgba(255,245,220,0.18)'); sp.addColorStop(1, 'rgba(255,245,220,0)');
+            ctx.fillStyle = sp; ctx.fillRect(0, 100, W, H - 100);
+          }
+          function paddle(x, y, r, angle, rubber) {
+            ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+            ctx.fillStyle = '#c08a4b'; ctx.fillRect(-r * 0.22, r * 0.75, r * 0.44, r * 0.95);
+            ctx.fillStyle = '#7a5230'; ctx.fillRect(-r * 0.22, r * 1.45, r * 0.44, r * 0.25);
+            ctx.fillStyle = '#e7c48d'; ctx.beginPath(); ctx.ellipse(0, 0, r * 1.04, r * 1.1, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = rubber; ctx.beginPath(); ctx.ellipse(0, 0, r, r * 1.06, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.ellipse(-r * 0.3, -r * 0.35, r * 0.35, r * 0.22, -0.6, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          }
+          function drawOpponent() {
+            const s = sc(1.15), bx = CX + (opp.x + 0.3) * HW * s, top = 112;
+            // body (behind the table), facing you
+            ctx.fillStyle = '#b91c1c';
+            ctx.beginPath(); ctx.roundRect(bx - 17, top + 14, 34, 50, 9); ctx.fill();
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(bx - 17, top + 30, 34, 3);
+            ctx.fillStyle = '#e0ac69'; ctx.fillRect(bx - 4, top + 8, 8, 8);
+            ctx.beginPath(); ctx.arc(bx, top + 2, 9, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#1f140c'; ctx.beginPath(); ctx.arc(bx, top, 9.4, Math.PI * 1.05, Math.PI * 1.95); ctx.fill();
+            ctx.fillStyle = '#1f2937'; ctx.fillRect(bx - 4, top + 1, 2, 2); ctx.fillRect(bx + 2, top + 1, 2, 2);
+            // left arm hangs; right arm (screen left) holds the paddle
+            ctx.strokeStyle = '#e0ac69'; ctx.lineCap = 'round'; ctx.lineWidth = 6;
+            ctx.beginPath(); ctx.moveTo(bx + 15, top + 20); ctx.lineTo(bx + 20, top + 44); ctx.stroke();
+            const pp = P(opp.x, 1.06, opp.h);
+            const ex = (bx - 15 + pp.x) / 2 - 4, ey = (top + 20 + pp.y) / 2 + 8;
+            ctx.beginPath(); ctx.moveTo(bx - 15, top + 20); ctx.quadraticCurveTo(ex, ey, pp.x, pp.y + 6); ctx.stroke();
+            paddle(pp.x, pp.y, 9, -0.5 + opp.swing * 0.9, '#111827');
+          }
+          function drawTable() {
+            const c = [P(-1, 0), P(1, 0), P(1, 1), P(-1, 1)];
+            // shadow on the floor
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            ctx.beginPath(); ctx.ellipse(CX, 262, 190, 40, 0, 0, Math.PI * 2); ctx.fill();
+            // legs
+            ctx.strokeStyle = '#111827'; ctx.lineWidth = 5;
+            [[-0.88, 0.08], [0.88, 0.08], [-0.88, 0.92], [0.88, 0.92]].forEach(([x, z]) => {
+              const a = P(x, z, 0), b = P(x, z, -0.5);
+              ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+            });
+            // edges (thickness)
+            ctx.fillStyle = '#0d2a52';
+            ctx.beginPath(); ctx.moveTo(c[0].x, c[0].y); ctx.lineTo(c[1].x, c[1].y); ctx.lineTo(c[1].x, c[1].y + 7); ctx.lineTo(c[0].x, c[0].y + 7); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(c[0].x, c[0].y); ctx.lineTo(c[3].x, c[3].y); ctx.lineTo(c[3].x, c[3].y + 4); ctx.lineTo(c[0].x, c[0].y + 7); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(c[1].x, c[1].y); ctx.lineTo(c[2].x, c[2].y); ctx.lineTo(c[2].x, c[2].y + 4); ctx.lineTo(c[1].x, c[1].y + 7); ctx.fill();
+            // top
+            const tg = ctx.createLinearGradient(0, c[2].y, 0, c[0].y);
+            tg.addColorStop(0, '#173f74'); tg.addColorStop(1, '#2563a8');
+            ctx.fillStyle = tg;
+            ctx.beginPath(); c.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.fill();
+            // white lines
+            ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 2;
+            const e = 0.985, b2 = [P(-e, 0.006), P(e, 0.006), P(e, 0.994), P(-e, 0.994)];
+            ctx.beginPath(); b2.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.stroke();
+            const m0 = P(0, 0.006), m1 = P(0, 0.994);
+            ctx.lineWidth = 1.1; ctx.beginPath(); ctx.moveTo(m0.x, m0.y); ctx.lineTo(m1.x, m1.y); ctx.stroke();
+            // gloss
+            const gl = ctx.createLinearGradient(c[3].x, c[3].y, c[1].x, c[1].y);
+            gl.addColorStop(0, 'rgba(255,255,255,0)'); gl.addColorStop(0.5, 'rgba(255,255,255,0.07)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = gl; ctx.beginPath(); c.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.fill();
+          }
+          function drawNet() {
+            const a = P(-1.1, 0.5, 0), b = P(1.1, 0.5, 0), a2 = P(-1.1, 0.5, 0.1), b2 = P(1.1, 0.5, 0.1);
+            ctx.fillStyle = 'rgba(10,15,30,0.5)';
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(b2.x, b2.y); ctx.lineTo(a2.x, a2.y); ctx.fill();
+            ctx.strokeStyle = 'rgba(203,213,225,0.35)'; ctx.lineWidth = 0.6;
+            for (let x = -1.1; x <= 1.1; x += 0.05) {
+              const p = P(x, 0.5, 0), q = P(x, 0.5, 0.1);
+              ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+            }
+            ctx.beginPath(); const mid = P(-1.1, 0.5, 0.05), mid2 = P(1.1, 0.5, 0.05); ctx.moveTo(mid.x, mid.y); ctx.lineTo(mid2.x, mid2.y); ctx.stroke();
+            ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 2.4;
+            ctx.beginPath(); ctx.moveTo(a2.x, a2.y); ctx.lineTo(b2.x, b2.y); ctx.stroke();
+            ctx.fillStyle = '#334155'; ctx.fillRect(a.x - 3, a2.y - 1, 4, a.y - a2.y + 4); ctx.fillRect(b.x - 1, b2.y - 1, 4, b.y - b2.y + 4);
+          }
+          function drawBallShadow() {
+            const over = Math.abs(ball.x) <= 1 && ball.z >= 0 && ball.z <= 1;
+            const base = over ? 0 : -0.5;
+            if (ball.h < base) return;
+            const p = P(ball.x, ball.z, base), a = Math.max(0.08, 0.45 - (ball.h - base) * 0.6);
+            ctx.fillStyle = `rgba(0,0,0,${a})`;
+            ctx.beginPath(); ctx.ellipse(p.x, p.y, 5.5 * p.s, 2.2 * p.s, 0, 0, Math.PI * 2); ctx.fill();
+          }
+          function drawBall() {
+            const p = P(ball.x, ball.z, ball.h), r = 5 * p.s;
+            const g = ctx.createRadialGradient(p.x - r * 0.4, p.y - r * 0.4, r * 0.1, p.x, p.y, r);
+            g.addColorStop(0, '#ffffff'); g.addColorStop(0.6, '#fff4e0'); g.addColorStop(1, '#f59e0b');
+            ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+          }
+          function drawMe() {
+            const pp = P(me.x, -0.04, me.h);
+            const sx = clamp(pp.x - 62, 30, W - 30), sy = 300;
+            // right arm to the paddle
+            ctx.strokeStyle = '#d9a066'; ctx.lineCap = 'round'; ctx.lineWidth = 11;
+            ctx.beginPath(); ctx.moveTo(sx + 30, sy + 8); ctx.quadraticCurveTo(sx + 58, sy - 8, pp.x - 4, pp.y + 14); ctx.stroke();
+            paddle(pp.x, pp.y, 17, 0.35 - me.swing * 0.9, '#dc2626');
+            // shoulders and back (seen from behind)
+            ctx.fillStyle = '#0284c7';
+            ctx.beginPath(); ctx.roundRect(sx - 44, sy - 4, 88, 60, 24); ctx.fill();
+            ctx.fillStyle = '#0369a1'; ctx.fillRect(sx - 2, sy + 2, 4, 30);
+            ctx.fillStyle = '#ffffff'; ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText('7', sx, sy + 15);
+            // neck and head (back of the head: hair and ears)
+            ctx.fillStyle = '#d9a066'; ctx.fillRect(sx - 8, sy - 14, 16, 14);
+            ctx.beginPath(); ctx.arc(sx - 17, sy - 28, 4, 0, Math.PI * 2); ctx.arc(sx + 17, sy - 28, 4, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#2b1d12'; ctx.beginPath(); ctx.arc(sx, sy - 30, 17, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.arc(sx - 5, sy - 37, 7, 0, Math.PI * 2); ctx.fill();
+          }
+          function drawHud() {
+            ctx.fillStyle = 'rgba(2,6,23,0.82)';
+            ctx.beginPath(); ctx.roundRect(CX - 78, 6, 156, 24, 7); ctx.fill();
+            ctx.strokeStyle = 'rgba(56,189,248,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+            ctx.textBaseline = 'middle'; ctx.font = 'bold 11px system-ui, sans-serif';
+            ctx.fillStyle = '#7dd3fc'; ctx.textAlign = 'left'; ctx.fillText(LBL.you, CX - 70, 18.5);
+            ctx.fillStyle = '#fca5a5'; ctx.textAlign = 'right'; ctx.fillText(LBL.cpu, CX + 70, 18.5);
+            ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.font = 'bold 14px system-ui, sans-serif';
+            ctx.fillText(`${myPts} : ${oppPts}`, CX, 18.5);
+            if (mode === 'serve') {
+              ctx.font = 'bold 12px system-ui, sans-serif';
+              const w = ctx.measureText(LBL.serve).width + 20;
+              ctx.fillStyle = 'rgba(2,6,23,0.7)'; ctx.beginPath(); ctx.roundRect(CX - w / 2, 214, w, 22, 11); ctx.fill();
+              ctx.fillStyle = '#fde68a'; ctx.fillText(LBL.serve, CX, 225.5);
+            }
+            if (flashT > 0) {
+              ctx.globalAlpha = Math.min(1, flashT * 2);
+              ctx.font = 'bold 26px system-ui, sans-serif';
+              ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(2,6,23,0.85)'; ctx.strokeText(flash, CX, 196);
+              ctx.fillStyle = flash === LBL.point ? '#fbbf24' : '#f87171'; ctx.fillText(flash, CX, 196);
+              ctx.globalAlpha = 1;
+            }
+          }
+          function draw() {
+            drawArena();
+            const ballBehind = ball.z > 1 && ball.h < 0;
+            if (ballBehind) { drawBallShadow(); drawBall(); }
+            drawOpponent();
+            drawTable();
+            if (!ballBehind) drawBallShadow();
+            if (!ballBehind && ball.z > 0.5) drawBall();
+            drawNet();
+            if (!ballBehind && ball.z <= 0.5) drawBall();
+            drawMe();
+            drawHud();
+          }
+
+          let last = performance.now();
+          function loop(now) {
+            if (!alive) return;
+            const dt = Math.min(0.033, (now - last) / 1000); last = now;
+            step(dt);
+            if (!alive) return;
+            draw();
             requestAnimationFrame(loop);
           }
+          startServe();
           requestAnimationFrame(loop);
-          activeCleanup = () => { alive = false; };
+          activeCleanup = () => { alive = false; window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); };
           return;
         }
 
