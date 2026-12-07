@@ -2912,11 +2912,20 @@
 
         // 2. PING PONG — realistic arena: table in perspective, two players, a crowd
         if (id === 'pong') {
-          const LBL = ({
-            he: { you: 'אתה', cpu: 'יריב', serve: 'לחיצה או רווח להגשה', point: 'נקודה!', miss: 'פספסת' },
-            en: { you: 'YOU', cpu: 'CPU', serve: 'Tap or SPACE to serve', point: 'Point!', miss: 'Missed' },
-            ar: { you: 'أنت', cpu: 'الخصم', serve: 'اضغط أو مسافة للإرسال', point: 'نقطة!', miss: 'فاتتك' }
-          })[state.lang] || { you: 'YOU', cpu: 'CPU', serve: 'Tap or SPACE to serve', point: 'Point!', miss: 'Missed' };
+          const WIN_AT = 5; // first to 5 points wins the match
+          const LBL_ALL = {
+            he: { you: 'אתה', cpu: 'יריב', serve: 'לחיצה או רווח להגשה', target: 'ראשון ל-5 מנצח', good: 'כל הכבוד!',
+                  left: n => n === 1 ? 'עוד נקודה אחת לניצחון' : `עוד ${n} נקודות לניצחון`,
+                  miss: 'נקודה ליריב', shield: 'המגן הציל אותך!', win: 'ניצחת! 🏆', lose: 'היריב ניצח' },
+            en: { you: 'YOU', cpu: 'CPU', serve: 'Tap or SPACE to serve', target: 'First to 5 wins', good: 'Well done!',
+                  left: n => n === 1 ? 'Just 1 more point to win' : `Just ${n} more points to win`,
+                  miss: 'Point to CPU', shield: 'Your shield saved you!', win: 'You win! 🏆', lose: 'CPU wins' },
+            ar: { you: 'أنت', cpu: 'الخصم', serve: 'اضغط أو مسافة للإرسال', target: 'الأول إلى 5 يفوز', good: 'أحسنت!',
+                  left: n => n === 1 ? 'بقيت نقطة واحدة للفوز' : n === 2 ? 'بقيت نقطتان للفوز' : `بقيت ${n} نقاط للفوز`,
+                  miss: 'نقطة للخصم', shield: 'الدرع أنقذك!', win: 'فزت! 🏆', lose: 'الخصم فاز' }
+          };
+          const LBL = LBL_ALL[state.lang] || LBL_ALL.en;
+          const RTL = state.lang !== 'en';
           stage.innerHTML = `<div class="text-center mb-2 font-black text-sky-300" id="pngScore">Score: 0</div><canvas id="pngCvs" width="880" height="640" class="game-canvas"></canvas>`;
           const cvs = document.getElementById('pngCvs'), ctx = cvs.getContext('2d');
           ctx.setTransform(2, 0, 0, 2, 0, 0); // sharp drawing: 2x pixels, same on-screen size
@@ -2925,7 +2934,7 @@
 
           // --- projection: x = across the table (-1..1), z = along it (0 near you, 1 far), h = height above the table
           const HOR = 52, YN = 262, CX = 220, HW = 150, HS = 150;
-          const sc = z => 1 / (1 + 0.75 * z);
+          const sc = z => 1 / (1 + 0.75 * Math.max(-1.1, z)); // never let the scale flip when the ball flies past the camera
           const P = (x, z, h = 0) => { const s = sc(z); return { x: CX + x * HW * s, y: HOR + (YN - HOR) * s - h * HS * s, s }; };
           const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -2950,7 +2959,8 @@
           const me = { x: 0, tx: 0, h: 0.22, swing: 0 };
           const opp = { x: 0, h: 0.25, swing: 0, willMiss: false, aim: 0 };
           let score = 0, rally = 0, myPts = 0, oppPts = 0, mode = 'serve', modeT = 0, alive = true;
-          let excite = 0, flash = '', flashT = 0, decided = false, time = 0;
+          let excite = 0, flash = '', flashSub = '', flashColor = '#fbbf24', flashT = 0, decided = false, time = 0, won = false;
+          function say(title, sub, color, sec) { flash = title; flashSub = sub; flashColor = color; flashT = sec; }
           const keys = { L: false, R: false };
 
           function setScore() { document.getElementById('pngScore').textContent = `Score: ${score}`; }
@@ -3011,8 +3021,8 @@
               return;
             }
             if (mode === 'point' || mode === 'over') {
-              if (mode === 'point' && modeT > 1.2) startServe();
-              if (mode === 'over' && modeT > 1.0) { alive = false; finishGameRound('pong', score); return; }
+              if (mode === 'point' && modeT > 1.8) startServe();
+              if (mode === 'over' && modeT > 2.2) { alive = false; finishGameRound('pong', won ? score : 0); return; } // a lost match = 0 points
             }
 
             const pz = ball.z;
@@ -3049,8 +3059,15 @@
                 decided = false;
               } else {
                 // opponent missed: your point
-                myPts++; score += 20; setScore(); SoundEngine.score();
-                excite = 1; flash = LBL.point; flashT = 1.1; mode = 'point'; modeT = 0;
+                myPts++; score += 20; excite = 1; modeT = 0;
+                if (myPts >= WIN_AT) {
+                  won = true; score += 100; SoundEngine.win();
+                  say(LBL.win, '', '#fbbf24', 2.4); mode = 'over';
+                } else {
+                  SoundEngine.score();
+                  say(LBL.good, LBL.left(WIN_AT - myPts), '#fbbf24', 1.9); mode = 'point';
+                }
+                setScore();
               }
             }
             // the ball reaches you
@@ -3067,9 +3084,13 @@
             }
             // you missed
             if (ball.vz < 0 && ball.z < -0.35) {
-              oppPts++; SoundEngine.hit(); flash = LBL.miss; flashT = 1.1; modeT = 0;
-              if (consumeShieldIfAvailable()) mode = 'point';
-              else mode = 'over';
+              modeT = 0; mode = 'point';
+              if (consumeShieldIfAvailable()) { say(LBL.shield, '', '#7dd3fc', 1.9); }
+              else {
+                oppPts++; SoundEngine.hit();
+                if (oppPts >= WIN_AT) { say(LBL.lose, '', '#f87171', 2.4); mode = 'over'; }
+                else say(LBL.miss, '', '#f87171', 1.9);
+              }
             }
           }
 
@@ -3255,6 +3276,12 @@
             ctx.fillStyle = '#fca5a5'; ctx.textAlign = 'right'; ctx.fillText(LBL.cpu, CX + 70, 18.5);
             ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.font = 'bold 14px system-ui, sans-serif';
             ctx.fillText(`${myPts} : ${oppPts}`, CX, 18.5);
+            ctx.direction = RTL ? 'rtl' : 'ltr';
+            ctx.font = 'bold 9px system-ui, sans-serif'; ctx.fillStyle = '#e2e8f0';
+            ctx.fillStyle = 'rgba(2,6,23,0.75)';
+            const tw = ctx.measureText(LBL.target).width + 12;
+            ctx.beginPath(); ctx.roundRect(CX - tw / 2, 32, tw, 13, 6); ctx.fill();
+            ctx.fillStyle = '#fde68a'; ctx.fillText(LBL.target, CX, 39);
             if (mode === 'serve') {
               ctx.font = 'bold 12px system-ui, sans-serif';
               const w = ctx.measureText(LBL.serve).width + 20;
@@ -3263,11 +3290,19 @@
             }
             if (flashT > 0) {
               ctx.globalAlpha = Math.min(1, flashT * 2);
+              const ty = flashSub ? 184 : 196;
               ctx.font = 'bold 26px system-ui, sans-serif';
-              ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(2,6,23,0.85)'; ctx.strokeText(flash, CX, 196);
-              ctx.fillStyle = flash === LBL.point ? '#fbbf24' : '#f87171'; ctx.fillText(flash, CX, 196);
+              ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(2,6,23,0.9)'; ctx.strokeText(flash, CX, ty);
+              ctx.fillStyle = flashColor; ctx.fillText(flash, CX, ty);
+              if (flashSub) {
+                ctx.font = 'bold 15px system-ui, sans-serif';
+                const sw = ctx.measureText(flashSub).width + 22;
+                ctx.fillStyle = 'rgba(2,6,23,0.8)'; ctx.beginPath(); ctx.roundRect(CX - sw / 2, ty + 15, sw, 24, 12); ctx.fill();
+                ctx.fillStyle = '#ffffff'; ctx.fillText(flashSub, CX, ty + 27.5);
+              }
               ctx.globalAlpha = 1;
             }
+            ctx.direction = 'ltr';
           }
           function draw() {
             drawArena();
