@@ -2919,13 +2919,16 @@
           const LBL_ALL = {
             he: { you: 'אתה', cpu: 'יריב', serve: 'לחיצה או רווח להגשה', target: 'ראשון ל-5 מנצח', good: 'כל הכבוד!',
                   left: n => n === 1 ? 'עוד נקודה אחת לניצחון' : `עוד ${n} נקודות לניצחון`,
-                  miss: 'נקודה ליריב', shield: 'המגן הציל אותך!', win: 'ניצחת! 🏆', lose: 'היריב ניצח' },
+                  miss: 'נקודה ליריב', shield: 'המגן הציל אותך!', win: 'ניצחת! 🏆', lose: 'היריב ניצח',
+                  pressKey: 'לחץ רווח עכשיו!', pressTouch: 'גע במסך עכשיו!', monster: 'הנחתה מטורפת!', smash: 'סמאש!', missMoment: 'פספסת את הרגע', replay: 'שידור חוזר', skip: 'לחיצה לדילוג', slow: 'הילוך איטי' },
             en: { you: 'YOU', cpu: 'CPU', serve: 'Tap or SPACE to serve', target: 'First to 5 wins', good: 'Well done!',
                   left: n => n === 1 ? 'Just 1 more point to win' : `Just ${n} more points to win`,
-                  miss: 'Point to CPU', shield: 'Your shield saved you!', win: 'You win! 🏆', lose: 'CPU wins' },
+                  miss: 'Point to CPU', shield: 'Your shield saved you!', win: 'You win! 🏆', lose: 'CPU wins',
+                  pressKey: 'Press SPACE now!', pressTouch: 'Tap the screen now!', monster: 'MONSTER SMASH!', smash: 'Smash!', missMoment: 'Missed the moment', replay: 'REPLAY', skip: 'Click to skip', slow: 'SLOW MOTION' },
             ar: { you: 'أنت', cpu: 'الخصم', serve: 'اضغط أو مسافة للإرسال', target: 'الأول إلى 5 يفوز', good: 'أحسنت!',
                   left: n => n === 1 ? 'بقيت نقطة واحدة للفوز' : n === 2 ? 'بقيت نقطتان للفوز' : `بقيت ${n} نقاط للفوز`,
-                  miss: 'نقطة للخصم', shield: 'الدرع أنقذك!', win: 'فزت! 🏆', lose: 'الخصم فاز' }
+                  miss: 'نقطة للخصم', shield: 'الدرع أنقذك!', win: 'فزت! 🏆', lose: 'الخصم فاز',
+                  pressKey: 'اضغط المسافة الآن!', pressTouch: 'المس الشاشة الآن!', monster: 'ضربة ساحقة مجنونة!', smash: 'ضربة ساحقة!', missMoment: 'فاتتك اللحظة', replay: 'إعادة', skip: 'اضغط للتخطي', slow: 'حركة بطيئة' }
           };
           const LBL = LBL_ALL[state.lang] || LBL_ALL.en;
           const RTL = state.lang !== 'en';
@@ -2952,10 +2955,71 @@
           const W = 440, H = 320;
 
           // --- projection: x = across the table (-1..1), z = along it (0 near you, 1 far), h = height above the table
-          const HOR = 52, YN = 262, CX = 220, HW = 150, HS = 150;
-          const sc = z => 1 / (1 + 0.75 * Math.max(-1.1, z)); // never let the scale flip when the ball flies past the camera
-          const P = (x, z, h = 0) => { const s = sc(z); return { x: CX + x * HW * s, y: HOR + (YN - HOR) * s - h * HS * s, s }; };
+          const CX = 220, HW = 150;
+          const CAM0 = { hor: 52, yn: 262, hs: 150, k: 0.75 };      // normal broadcast camera behind you
+          const CAM1 = { hor: 24, yn: 250, hs: 105, k: 0.45 };      // replay camera: higher up, looking down on the table
+          const cam = { ...CAM0 };
+          function setCam(t) { for (const key in CAM0) cam[key] = CAM0[key] + (CAM1[key] - CAM0[key]) * t; }
+          const sc = z => 1 / (1 + cam.k * Math.max(-1.1, z)); // never let the scale flip when the ball flies past the camera
+          const P = (x, z, h = 0) => { const s = sc(z); return { x: CX + x * HW * s, y: cam.hor + (cam.yn - cam.hor) * s - h * cam.hs * s, s }; };
           const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+          // --- arena sounds, made in code with the Web Audio API (no sound files); silent when the site is muted
+          const Arena = (() => {
+            let noise = null, amb = null, ambGain = null;
+            const ac = () => (SoundEngine.ctx ? SoundEngine.ctx() : null);
+            function noiseBuf(a) {
+              if (noise) return noise;
+              noise = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
+              const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+              return noise;
+            }
+            function burst(a, { type = 'bandpass', freq = 900, q = 0.7, vol = 0.3, attack = 0.1, dur = 1.5, delay = 0 }) {
+              const t = a.currentTime + delay, src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+              src.buffer = noiseBuf(a); src.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q;
+              g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+              src.connect(f); f.connect(g); g.connect(a.destination); src.start(t, Math.random()); src.stop(t + dur + 0.05);
+            }
+            function osc(a, { type = 'sine', f0, f1 = f0, vol = 0.2, dur = 0.2, delay = 0 }) {
+              const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
+              o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+              g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+              o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
+            }
+            const safe = fn => (...args) => { try { const a = ac(); if (a) fn(a, ...args); } catch (e) { /* audio unavailable */ } };
+            return {
+              startCrowd: safe(a => {
+                if (amb) return;
+                amb = a.createBufferSource(); amb.buffer = noiseBuf(a); amb.loop = true;
+                const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 600; f.Q.value = 0.5;
+                ambGain = a.createGain(); ambGain.gain.value = 0.0001; ambGain.gain.exponentialRampToValueAtTime(0.022, a.currentTime + 1.5);
+                amb.connect(f); f.connect(ambGain); ambGain.connect(a.destination); amb.start();
+              }),
+              stopCrowd: () => { try { if (amb) amb.stop(); } catch (e) { /* already stopped */ } amb = null; },
+              muteCheck: () => { try { if (ambGain) ambGain.gain.value = SoundEngine.isMuted() ? 0 : 0.022; } catch (e) { /* ignore */ } },
+              // the ordinary "tok" of the ball on a paddle or on the table
+              tok: safe((a, kind) => {
+                if (kind === 'table') { osc(a, { f0: 820, f1: 600, vol: 0.16, dur: 0.05 }); }
+                else { osc(a, { f0: 1150, f1: 800, vol: 0.22, dur: 0.06 }); burst(a, { type: 'highpass', freq: 3000, vol: 0.05, attack: 0.002, dur: 0.025 }); }
+              }),
+              // the slam: a huge boom, a crack, a ringing smack and its echo in the hall
+              monster: safe((a, k) => {
+                osc(a, { f0: 95, f1: 26, vol: 0.65 * k, dur: 0.7 });
+                osc(a, { type: 'sawtooth', f0: 70, f1: 35, vol: 0.12 * k, dur: 0.35 });
+                burst(a, { type: 'highpass', freq: 1400, vol: 0.5 * k, attack: 0.002, dur: 0.2 });
+                [0, 0.17, 0.34, 0.51].forEach((d, i) => osc(a, { type: 'triangle', f0: 1900, f1: 850, vol: 0.38 * k / (1 + i * 1.8), dur: 0.16, delay: d }));
+              }),
+              tableBoom: safe(a => { osc(a, { f0: 120, f1: 40, vol: 0.4, dur: 0.4 }); burst(a, { type: 'lowpass', freq: 700, vol: 0.25, attack: 0.003, dur: 0.3 }); }),
+              whoosh: safe(a => { osc(a, { f0: 420, f1: 60, vol: 0.14, dur: 0.7 }); burst(a, { type: 'lowpass', freq: 500, vol: 0.12, attack: 0.15, dur: 0.8 }); }),
+              heart: safe(a => { osc(a, { f0: 62, f1: 45, vol: 0.32, dur: 0.12 }); osc(a, { f0: 58, f1: 42, vol: 0.24, dur: 0.12, delay: 0.16 }); }),
+              applause: safe((a, k) => {
+                for (let i = 0; i < 26 * k; i++) burst(a, { freq: 1600 + Math.random() * 1200, q: 1, vol: 0.04 + Math.random() * 0.05, attack: 0.003, dur: 0.035, delay: Math.random() * 1.6 });
+                burst(a, { freq: 900, q: 0.6, vol: 0.12 * k, attack: 0.15, dur: 1.6 });
+              }),
+              roar: safe((a, k) => { burst(a, { freq: 850, q: 0.6, vol: 0.3 * k, attack: 0.12, dur: 2.4 }); burst(a, { freq: 2200, q: 0.8, vol: 0.1 * k, attack: 0.1, dur: 1.6 }); }),
+              groan: safe(a => { [190, 205, 221].forEach((f, i) => osc(a, { type: 'sawtooth', f0: f, f1: f * 0.7, vol: 0.02, dur: 0.9, delay: i * 0.03 })); burst(a, { freq: 450, q: 1.2, vol: 0.07, attack: 0.2, dur: 1 }); })
+            };
+          })();
 
           // --- crowd (drawn in code; no pictures)
           const shirts = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#f8fafc', '#14b8a6', '#facc15', '#64748b', '#0ea5e9', '#f97316'];
@@ -2980,6 +3044,45 @@
           let score = 0, rally = 0, myPts = 0, oppPts = 0, mode = 'menu', modeT = 0, alive = true;
           let excite = 0, flash = '', flashSub = '', flashColor = '#fbbf24', flashT = 0, decided = false, time = 0, won = false;
           function say(title, sub, color, sec) { flash = title; flashSub = sub; flashColor = color; flashT = sec; }
+          // the special moment: once per match the opponent lobs the ball high, time slows down, and you can slam it
+          const WINDOWS = [1.75, 1.67, 1.58, 1.5];              // seconds until the perfect moment, by level
+          const special = { at: 2, done: false, lob: false, active: false, t: 0, focus: { x: 0, z: 0.78 }, beat: 0 };
+          const smash = { active: false, kind: '', bounced: false, trail: [] };
+          let timeScale = 1, scaleTarget = 1, flashW = 0, shake = 0, shock = null;
+          let frames = [], recording = false, smashFrame = 0, pendingReplay = false, rIdx = 0, rStart = 0, inReplay = false, muteT = 0;
+          const isTouch = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();
+          function snap() {
+            if (!recording) return;
+            frames.push({ ball: { ...ball }, me: { ...me }, opp: { ...opp }, shock: shock ? { ...shock } : null, trail: smash.trail.slice(), flashW, sActive: smash.active, kind: smash.kind });
+            if (frames.length > 420) frames.shift();
+          }
+          function resolveSpecial(res) {
+            special.active = false; special.done = true; special.lob = false; scaleTarget = 1;
+            if (res === 'miss') { say(LBL.missMoment, '', '#94a3b8', 1.3); recording = false; frames = []; return; }
+            const perfect = res === 'perfect';
+            smashFrame = frames.length; decided = true; me.swing = 1; rally++;
+            score += pts(10) + (perfect ? pts(50) : 0); setScore();
+            const xt = (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.35);
+            special.focus = { x: xt, z: 0.78 };
+            launch(xt, 0.78, perfect ? 0.26 : 0.38);
+            Object.assign(smash, { active: true, kind: res, bounced: false, trail: [] });
+            opp.willMiss = perfect ? true : Math.random() < 0.7;
+            opp.aim = (Math.random() < 0.5 ? -1 : 1) * 0.6;
+            Arena.monster(perfect ? 1 : 0.6); Arena.roar(perfect ? 1.3 : 0.8);
+            flashW = perfect ? 1 : 0.45; shake = perfect ? 1 : 0.4; excite = 1;
+            say(perfect ? LBL.monster : LBL.smash, '', perfect ? '#fb923c' : '#fde68a', 1.7);
+          }
+          function attempt() {
+            if (!special.active) return false;
+            const d = special.t - WINDOWS[lvIndex];
+            resolveSpecial(d >= -0.15 && d <= 0.1 ? 'perfect' : (d >= -0.45 && d <= 0.25 ? 'good' : 'miss'));
+            return true;
+          }
+          function endReplay() {
+            if (mode !== 'replay') return;
+            pendingReplay = false; frames = []; setCam(0);
+            if (myPts >= WIN_AT) { mode = 'over'; modeT = 1.4; } else startServe();
+          }
           const keys = { L: false, R: false };
 
           function setScore() { document.getElementById('pngScore').textContent = `Score: ${score}`; }
@@ -2993,7 +3096,7 @@
           }
           function serve() {
             if (mode !== 'serve') return;
-            mode = 'rally'; me.swing = 1; SoundEngine.click();
+            mode = 'rally'; me.swing = 1; Arena.tok('paddle');
             launch(clamp(-me.x * 0.5 + (Math.random() - 0.5) * 0.6, -0.7, 0.7), 0.72 + Math.random() * 0.15, (LV.tMe + 0.05) / getSpeedMult());
             rollOppMiss();
           }
@@ -3007,7 +3110,8 @@
           function btnAt(px, py) { return BTN.findIndex(b => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h); }
           function chooseLevel(i) {
             if (mode !== 'menu' || i < 0 || i > 3) return;
-            lvIndex = i; LV = LEVELS[i]; SoundEngine.click();
+            lvIndex = i; LV = LEVELS[i]; SoundEngine.click(); Arena.startCrowd();
+            special.at = 1 + Math.floor(Math.random() * 3); special.done = false;   // happens after 1–3 points
             try { localStorage.setItem('twist_pong_level', String(i)); } catch (e) { /* storage unavailable */ }
             startServe();
           }
@@ -3021,11 +3125,14 @@
             const p = canvasPoint(e);
             if (mode === 'menu') { const i = btnAt(p.x, p.y); if (i >= 0) hover = i; cvs.style.cursor = i >= 0 ? 'pointer' : ''; return; }
             cvs.style.cursor = '';
+            if (special.active) return;                              // during the moment your player moves by himself
             me.tx = clamp((p.x - CX) / HW, -1.3, 1.3);
           });
           cvs.addEventListener('pointerdown', e => {
             const p = canvasPoint(e);
             if (mode === 'menu') { chooseLevel(btnAt(p.x, p.y)); return; }
+            if (mode === 'replay') { endReplay(); return; }
+            if (attempt()) return;
             me.tx = clamp((p.x - CX) / HW, -1.3, 1.3);
             serve();
           });
@@ -3035,16 +3142,35 @@
             else if (e.key === 'ArrowRight') { keys.R = down; e.preventDefault(); }
             else if (down && mode === 'menu' && e.key >= '1' && e.key <= '4') { e.preventDefault(); chooseLevel(Number(e.key) - 1); }
             else if (down && mode === 'menu' && e.key === 'Enter' && hover >= 0) { e.preventDefault(); chooseLevel(hover); }
-            else if (down && (e.key === ' ' || e.key === 'ArrowUp')) { e.preventDefault(); serve(); }
+            else if (down && (e.key === ' ' || e.key === 'Enter') && mode === 'replay') { e.preventDefault(); endReplay(); }
+            else if (down && (e.key === ' ' || e.key === 'ArrowUp')) { e.preventDefault(); if (!e.repeat && attempt()) return; serve(); }
           };
           window.addEventListener('keydown', onKey);
           window.addEventListener('keyup', onKey);
 
           // --- physics step
-          function step(dt) {
-            time += dt; modeT += dt;
+          function step(rdt) {
+            // rdt = real time; dt = game time (slower during the special moment)
+            timeScale += (scaleTarget - timeScale) * Math.min(1, rdt * 8);
+            const dt = rdt * timeScale;
+            muteT += rdt; if (muteT > 0.5) { muteT = 0; Arena.muteCheck(); }
+            flashW = Math.max(0, flashW - rdt * 2.2); shake = Math.max(0, shake - rdt * 2.5);
+            if (shock) { shock.t += dt; if (shock.t > 0.8) shock = null; }
+            if (mode === 'replay') {
+              rIdx += rdt * 60 * 0.42;                               // play the recording at 42% speed
+              if (rIdx >= frames.length - 1) endReplay();
+              time += rdt * 0.4; flashT = Math.max(0, flashT - rdt);
+              return;
+            }
+            time += dt; modeT += rdt;
             excite = Math.max(0, excite - dt * 0.7);
-            flashT = Math.max(0, flashT - dt);
+            flashT = Math.max(0, flashT - rdt);
+            if (special.active) {
+              special.t += rdt; special.beat += rdt;
+              if (special.beat > 0.5) { special.beat = 0; Arena.heart(); }
+              me.tx = ball.x;                                        // your player moves under the ball by himself
+              if (special.t > WINDOWS[lvIndex] + 0.25) resolveSpecial('miss');
+            }
             me.swing = Math.max(0, me.swing - dt * 4); opp.swing = Math.max(0, opp.swing - dt * 4);
             if (keys.L) me.tx = clamp(me.tx - 2.4 * dt, -1.3, 1.3);
             if (keys.R) me.tx = clamp(me.tx + 2.4 * dt, -1.3, 1.3);
@@ -3063,6 +3189,11 @@
               return;
             }
             if (mode === 'point' || mode === 'over') {
+              if (pendingReplay && modeT > 1.0) {
+                // show the slam again: slow motion, camera higher and closer
+                mode = 'replay'; recording = false; rIdx = rStart = Math.max(0, smashFrame - 35); flashT = 0;
+                return;
+              }
               if (mode === 'point' && modeT > 1.8) startServe();
               if (mode === 'over' && modeT > 2.2) { alive = false; finishGameRound('pong', won ? score : 0); return; } // a lost match = 0 points
             }
@@ -3070,7 +3201,21 @@
             const pz = ball.z;
             ball.x += ball.vx * dt; ball.z += ball.vz * dt; ball.h += ball.vh * dt; ball.vh -= G * dt;
             const overTable = Math.abs(ball.x) <= 1 && ball.z >= 0 && ball.z <= 1;
-            if (ball.h <= 0 && ball.vh < 0 && overTable) { ball.h = 0; ball.vh = -ball.vh * 0.8; }
+            if (ball.h <= 0 && ball.vh < 0 && overTable) {
+              if (smash.active && !smash.bounced && ball.z > 0.5) {
+                // the slam hits the table: shock wave, the table shakes
+                smash.bounced = true; shock = { x: ball.x, z: ball.z, t: 0, big: smash.kind === 'perfect' };
+                shake = Math.max(shake, smash.kind === 'perfect' ? 0.9 : 0.4); Arena.tableBoom();
+              } else if (Math.abs(ball.vh) > 0.25) Arena.tok('table');
+              ball.h = 0; ball.vh = -ball.vh * 0.8;
+            }
+            if (smash.active) { smash.trail.push({ x: ball.x, z: ball.z, h: ball.h }); if (smash.trail.length > 10) smash.trail.shift(); }
+            // the lob comes over the net: time slows down and the countdown starts
+            if (special.lob && !special.active && mode === 'rally' && ball.vz < 0 && ball.z < 0.48) {
+              special.active = true; special.t = 0; special.beat = 0.4; scaleTarget = 0.2;
+              recording = true; frames = []; Arena.whoosh();
+            }
+            snap();
             if (ball.h <= -0.5 && ball.vh < 0) { ball.h = -0.5; ball.vh = -ball.vh * 0.45; ball.vx *= 0.7; ball.vz *= 0.7; }
 
             // opponent: runs to where the ball will arrive (sometimes misjudges)
@@ -3094,14 +3239,21 @@
             // the ball reaches the opponent
             if (ball.vz > 0 && pz < 1.02 && ball.z >= 1.02) {
               if (Math.abs(opp.x - ball.x) < LV.oReach && !opp.willMiss) {
-                ball.z = 1.02; opp.swing = 1; SoundEngine.click();
+                ball.z = 1.02; opp.swing = 1; Arena.tok('paddle');
+                if (smash.active) { smash.active = false; recording = false; frames = []; }
                 const away = me.x > 0 ? -1 : 1;
                 const xt = clamp(away * (LV.aim[0] + Math.random() * LV.aim[1]) + (Math.random() - 0.5) * 0.5, -0.88, 0.88);
-                launch(xt, 0.12 + Math.random() * 0.28, Math.max(LV.tMin, LV.tOpp - rally * LV.rallyUp) / mult);
+                if (!special.done && !special.lob && myPts + oppPts >= special.at && rally >= 1) {
+                  // the big moment: a high lob that hangs in the air over your side
+                  special.lob = true; launch(clamp(xt * 0.4, -0.5, 0.5), 0.15, 1.6);
+                } else launch(xt, 0.12 + Math.random() * 0.28, Math.max(LV.tMin, LV.tOpp - rally * LV.rallyUp) / mult);
                 decided = false;
               } else {
                 // opponent missed: your point
                 myPts++; score += pts(20); excite = 1; modeT = 0;
+                Arena.applause(smash.active ? 1.5 : 1);
+                if (smash.active && frames.length > 20) pendingReplay = true;
+                smash.active = false;
                 if (myPts >= WIN_AT) {
                   won = true; score += pts(100); SoundEngine.win();
                   say(LBL.win, '', '#fbbf24', 2.4); mode = 'over';
@@ -3116,7 +3268,7 @@
             if (ball.vz < 0 && pz > 0 && ball.z <= 0 && !decided) {
               decided = true;
               if (Math.abs(me.x - ball.x) < 0.3 && ball.h > -0.12) {
-                rally++; score += pts(10); setScore(); SoundEngine.click(); me.swing = 1;
+                rally++; score += pts(10); setScore(); Arena.tok('paddle'); me.swing = 1;
                 ball.z = 0;
                 const off = (ball.x - me.x) / 0.3; // hit with the edge of the paddle to aim sideways
                 const xt = clamp(ball.x * 0.3 + off * 0.75 + (Math.random() - 0.5) * 0.12, -0.88, 0.88);
@@ -3129,7 +3281,7 @@
               modeT = 0; mode = 'point';
               if (consumeShieldIfAvailable()) { say(LBL.shield, '', '#7dd3fc', 1.9); }
               else {
-                oppPts++; SoundEngine.hit();
+                oppPts++; SoundEngine.hit(); Arena.groan();
                 if (oppPts >= WIN_AT) { say(LBL.lose, '', '#f87171', 2.4); mode = 'over'; }
                 else say(LBL.miss, '', '#f87171', 1.9);
               }
@@ -3284,7 +3436,24 @@
             ctx.fillStyle = `rgba(0,0,0,${a})`;
             ctx.beginPath(); ctx.ellipse(p.x, p.y, 5.5 * p.s, 2.2 * p.s, 0, 0, Math.PI * 2); ctx.fill();
           }
+          function drawTrail() {
+            if (!smash.active && !(inReplay && smash.trail.length)) return;
+            smash.trail.forEach((t, i) => {
+              const p = P(t.x, t.z, t.h), k = (i + 1) / smash.trail.length;
+              ctx.fillStyle = `rgba(${smash.kind === 'perfect' ? '255,120,20' : '253,224,71'},${0.5 * k})`;
+              ctx.beginPath(); ctx.arc(p.x, p.y, 5 * p.s * (0.5 + k * 0.9), 0, Math.PI * 2); ctx.fill();
+            });
+          }
+          function drawShock() {
+            if (!shock) return;
+            const p = P(shock.x, shock.z, 0), k = shock.t / 0.8, R = (shock.big ? 110 : 60) * k * p.s;
+            ctx.strokeStyle = `rgba(255,255,255,${0.9 * (1 - k)})`; ctx.lineWidth = 4 * (1 - k) + 1;
+            ctx.beginPath(); ctx.ellipse(p.x, p.y, R, R * 0.35, 0, 0, Math.PI * 2); ctx.stroke();
+            ctx.strokeStyle = `rgba(251,146,60,${0.7 * (1 - k)})`; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.ellipse(p.x, p.y, R * 0.6, R * 0.21, 0, 0, Math.PI * 2); ctx.stroke();
+          }
           function drawBall() {
+            drawTrail();
             const p = P(ball.x, ball.z, ball.h), r = 5 * p.s;
             const g = ctx.createRadialGradient(p.x - r * 0.4, p.y - r * 0.4, r * 0.1, p.x, p.y, r);
             g.addColorStop(0, '#ffffff'); g.addColorStop(0.6, '#fff4e0'); g.addColorStop(1, '#f59e0b');
@@ -3379,21 +3548,82 @@
             ctx.fillText(LVL_TXT.keys, CX, 248);
             ctx.direction = 'ltr';
           }
-          function draw() {
+          function drawSpecialOverlay() {
+            if (!special.active) return;
+            // slow motion look: darker edges and a blue tint
+            const v = ctx.createRadialGradient(CX, H / 2, 80, CX, H / 2, 300);
+            v.addColorStop(0, 'rgba(15,23,42,0)'); v.addColorStop(1, 'rgba(15,23,42,0.75)');
+            ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+            ctx.fillStyle = 'rgba(56,189,248,0.07)'; ctx.fillRect(0, 0, W, H);
+            // timing ring: it shrinks onto the ball — hit when it touches the ball
+            const b = P(ball.x, ball.z, ball.h), r0 = 5 * b.s, win = WINDOWS[lvIndex];
+            const left = Math.max(0, win - special.t), R = r0 + 55 * (left / win);
+            const d = special.t - win, perfect = d >= -0.15 && d <= 0.1, good = d >= -0.45 && d <= 0.25;
+            ctx.strokeStyle = perfect ? '#4ade80' : good ? '#fde047' : 'rgba(255,255,255,0.85)'; ctx.lineWidth = perfect ? 4 : 2.5;
+            ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.stroke();
+            ctx.strokeStyle = 'rgba(74,222,128,0.6)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
+            ctx.beginPath(); ctx.arc(b.x, b.y, r0 + 3, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+            ctx.direction = RTL ? 'rtl' : 'ltr'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            const msg = isTouch ? LBL.pressTouch : LBL.pressKey;
+            const pulse = 1 + Math.sin(time * 40) * 0.04;
+            ctx.font = `bold ${Math.round(22 * pulse)}px system-ui, sans-serif`;
+            ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(2,6,23,0.9)'; ctx.strokeText(msg, CX, 250);
+            ctx.fillStyle = '#fde047'; ctx.fillText(msg, CX, 250);
+            ctx.font = 'bold 10px system-ui, sans-serif'; ctx.fillStyle = '#7dd3fc'; ctx.fillText(LBL.slow, CX, 64);
+            ctx.direction = 'ltr';
+          }
+          function drawWorld(camT) {
+            ctx.save();
+            if (shake > 0) ctx.translate((Math.random() - 0.5) * 7 * shake, (Math.random() - 0.5) * 7 * shake);
+            if (camT > 0) {
+              // replay camera: move up and zoom in on the spot where the slam lands
+              setCam(camT);
+              const f = P(special.focus.x, special.focus.z, 0), z = 1 + 0.55 * camT;
+              const fx = CX + (f.x - CX) * camT * 0.8, fy = 160 + (f.y - 160) * camT * 0.8;
+              ctx.translate(fx, fy); ctx.scale(z, z); ctx.translate(-fx, -fy);
+            }
             drawArena();
             const ballBehind = ball.z > 1 && ball.h < 0;
             if (ballBehind) { drawBallShadow(); drawBall(); }
             drawOpponent();
             drawTable();
+            drawShock();
             if (!ballBehind) drawBallShadow();
             if (!ballBehind && ball.z > 0.5) drawBall();
             drawNet();
             if (!ballBehind && ball.z <= 0.5) drawBall();
             drawMe();
+            ctx.restore();
+            setCam(0);
+          }
+          function drawReplayOverlay() {
+            ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, W, 18); ctx.fillRect(0, H - 18, W, 18);
+            ctx.fillStyle = 'rgba(2,6,23,0.85)'; ctx.beginPath(); ctx.roundRect(W - 112, 24, 102, 22, 6); ctx.fill();
+            if (Math.floor(time * 5) % 2 === 0) { ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(W - 100, 35, 4, 0, Math.PI * 2); ctx.fill(); }
+            ctx.direction = RTL ? 'rtl' : 'ltr'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillStyle = '#ffffff'; ctx.font = 'bold 11px system-ui, sans-serif'; ctx.fillText(LBL.replay, W - 56, 35.5);
+            ctx.font = '9px system-ui, sans-serif'; ctx.fillStyle = '#cbd5e1'; ctx.fillText(LBL.skip, CX, H - 9);
+            ctx.direction = 'ltr';
+          }
+          function draw() {
+            if (mode === 'replay' && frames.length) {
+              const f = frames[Math.min(frames.length - 1, Math.floor(rIdx))];
+              const live = { ball: { ...ball }, me: { ...me }, opp: { ...opp }, shock, trail: smash.trail, flashW, sActive: smash.active, kind: smash.kind };
+              Object.assign(ball, f.ball); Object.assign(me, f.me); Object.assign(opp, f.opp); shock = f.shock; smash.trail = f.trail; flashW = f.flashW; smash.active = f.sActive; smash.kind = f.kind;
+              // camera: glide up at the start, glide back at the end
+              const n = frames.length - 1 - rStart, at = rIdx - rStart, camT = Math.min(1, at / 25, Math.max(0, (n - at) / 25));
+              inReplay = true; drawWorld(camT * camT * (3 - 2 * camT)); inReplay = false;
+              if (flashW > 0) { ctx.fillStyle = `rgba(255,255,255,${flashW * 0.35})`; ctx.fillRect(0, 0, W, H); }
+              Object.assign(ball, live.ball); Object.assign(me, live.me); Object.assign(opp, live.opp); shock = live.shock; smash.trail = live.trail; flashW = live.flashW; smash.active = live.sActive; smash.kind = live.kind;
+              drawReplayOverlay();
+              return;
+            }
+            drawWorld(0);
+            drawSpecialOverlay();
+            if (flashW > 0) { ctx.fillStyle = `rgba(255,255,255,${flashW * 0.8})`; ctx.fillRect(0, 0, W, H); }
             drawHud();
             if (mode === 'menu') drawMenu();
           }
-
           let last = performance.now();
           function loop(now) {
             if (!alive) return;
@@ -3404,7 +3634,7 @@
             requestAnimationFrame(loop);
           }
           requestAnimationFrame(loop); // starts on the level menu
-          activeCleanup = () => { alive = false; window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); };
+          activeCleanup = () => { alive = false; Arena.stopCrowd(); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); };
           return;
         }
 
