@@ -2920,15 +2920,15 @@
             he: { you: 'אתה', cpu: 'יריב', serve: 'לחיצה או רווח להגשה', target: 'ראשון ל-5 מנצח', good: 'כל הכבוד!',
                   left: n => n === 1 ? 'עוד נקודה אחת לניצחון' : `עוד ${n} נקודות לניצחון`,
                   miss: 'נקודה ליריב', shield: 'המגן הציל אותך!', win: 'ניצחת! 🏆', lose: 'היריב ניצח',
-                  pressKey: 'לחץ רווח עכשיו!', pressTouch: 'גע במסך עכשיו!', monster: 'הנחתה מטורפת!', smash: 'סמאש!', missMoment: 'פספסת את הרגע', replay: 'שידור חוזר', skip: 'לחיצה לדילוג', slow: 'הילוך איטי' },
+                  pressKey: 'חכה לעיגול… ולחץ רווח כשהוא נוגע בכדור', pressTouch: 'חכה לעיגול… וגע במסך כשהוא נוגע בכדור', now: 'עכשיו!', monster: 'הנחתה מטורפת!', smash: 'סמאש!', missMoment: 'פספסת את הרגע', early: 'קצת מוקדם, כמעט מושלם!', late: 'קצת מאוחר, כמעט מושלם!', tooEarly: 'לחצת מוקדם מדי', tooLate: 'לא לחצת בזמן', perfectSub: 'תזמון מושלם!', replay: 'שידור חוזר', skip: 'לחיצה לדילוג', slow: 'הילוך איטי' },
             en: { you: 'YOU', cpu: 'CPU', serve: 'Tap or SPACE to serve', target: 'First to 5 wins', good: 'Well done!',
                   left: n => n === 1 ? 'Just 1 more point to win' : `Just ${n} more points to win`,
                   miss: 'Point to CPU', shield: 'Your shield saved you!', win: 'You win! 🏆', lose: 'CPU wins',
-                  pressKey: 'Press SPACE now!', pressTouch: 'Tap the screen now!', monster: 'MONSTER SMASH!', smash: 'Smash!', missMoment: 'Missed the moment', replay: 'REPLAY', skip: 'Click to skip', slow: 'SLOW MOTION' },
+                  pressKey: 'Wait for the ring… press SPACE when it touches the ball', pressTouch: 'Wait for the ring… tap when it touches the ball', now: 'NOW!', monster: 'MONSTER SMASH!', smash: 'Smash!', missMoment: 'Missed the moment', early: 'A bit early, almost perfect!', late: 'A bit late, almost perfect!', tooEarly: 'Too early', tooLate: 'Too late', perfectSub: 'Perfect timing!', replay: 'REPLAY', skip: 'Click to skip', slow: 'SLOW MOTION' },
             ar: { you: 'أنت', cpu: 'الخصم', serve: 'اضغط أو مسافة للإرسال', target: 'الأول إلى 5 يفوز', good: 'أحسنت!',
                   left: n => n === 1 ? 'بقيت نقطة واحدة للفوز' : n === 2 ? 'بقيت نقطتان للفوز' : `بقيت ${n} نقاط للفوز`,
                   miss: 'نقطة للخصم', shield: 'الدرع أنقذك!', win: 'فزت! 🏆', lose: 'الخصم فاز',
-                  pressKey: 'اضغط المسافة الآن!', pressTouch: 'المس الشاشة الآن!', monster: 'ضربة ساحقة مجنونة!', smash: 'ضربة ساحقة!', missMoment: 'فاتتك اللحظة', replay: 'إعادة', skip: 'اضغط للتخطي', slow: 'حركة بطيئة' }
+                  pressKey: 'انتظر الحلقة… واضغط المسافة عندما تلمس الكرة', pressTouch: 'انتظر الحلقة… والمس الشاشة عندما تلمس الكرة', now: 'الآن!', monster: 'ضربة ساحقة مجنونة!', smash: 'ضربة ساحقة!', missMoment: 'فاتتك اللحظة', early: 'مبكر قليلًا، تقريبًا مثالي!', late: 'متأخر قليلًا، تقريبًا مثالي!', tooEarly: 'مبكر جدًا', tooLate: 'متأخر جدًا', perfectSub: 'توقيت مثالي!', replay: 'إعادة', skip: 'اضغط للتخطي', slow: 'حركة بطيئة' }
           };
           const LBL = LBL_ALL[state.lang] || LBL_ALL.en;
           const RTL = state.lang !== 'en';
@@ -3047,7 +3047,7 @@
           // the special moment: once per match the opponent lobs the ball high, time slows down, and you can slam it
           const WINDOWS = [1.75, 1.67, 1.58, 1.5];              // seconds until the perfect moment, by level
           const special = { at: 2, done: false, lob: false, active: false, t: 0, focus: { x: 0, z: 0.78 }, beat: 0 };
-          const smash = { active: false, kind: '', bounced: false, trail: [] };
+          const smash = { active: false, kind: '', bounced: false, trail: [], hint: '' };
           let timeScale = 1, scaleTarget = 1, flashW = 0, shake = 0, shock = null;
           let frames = [], recording = false, smashFrame = 0, pendingReplay = false, rIdx = 0, rStart = 0, inReplay = false, muteT = 0;
           const isTouch = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();
@@ -3056,9 +3056,12 @@
             frames.push({ ball: { ...ball }, me: { ...me }, opp: { ...opp }, shock: shock ? { ...shock } : null, trail: smash.trail.slice(), flashW, sActive: smash.active, kind: smash.kind });
             if (frames.length > 420) frames.shift();
           }
-          function resolveSpecial(res) {
+          // timing windows (seconds around the moment the ring touches the ball): generous, because the hand needs time too
+          const PERFECT = [-0.25, 0.2], GOOD = [-0.6, 0.4];
+          function resolveSpecial(res, hint) {
             special.active = false; special.done = true; special.lob = false; scaleTarget = 1;
-            if (res === 'miss') { say(LBL.missMoment, '', '#94a3b8', 1.3); recording = false; frames = []; return; }
+            if (res === 'miss') { say(LBL.missMoment, hint || '', '#94a3b8', 1.6); recording = false; frames = []; return; }
+            smash.hint = hint || '';
             const perfect = res === 'perfect';
             smashFrame = frames.length; decided = true; me.swing = 1; rally++;
             score += pts(10) + (perfect ? pts(50) : 0); setScore();
@@ -3068,14 +3071,16 @@
             Object.assign(smash, { active: true, kind: res, bounced: false, trail: [] });
             opp.willMiss = perfect ? true : Math.random() < 0.7;
             opp.aim = (Math.random() < 0.5 ? -1 : 1) * 0.6;
-            Arena.monster(perfect ? 1 : 0.6); Arena.roar(perfect ? 1.3 : 0.8);
-            flashW = perfect ? 1 : 0.45; shake = perfect ? 1 : 0.4; excite = 1;
-            say(perfect ? LBL.monster : LBL.smash, '', perfect ? '#fb923c' : '#fde68a', 1.7);
+            Arena.monster(perfect ? 1 : 0.75); Arena.roar(perfect ? 1.3 : 0.9);
+            flashW = perfect ? 1 : 0.6; shake = perfect ? 1 : 0.6; excite = 1;
+            say(perfect ? LBL.monster : LBL.smash, perfect ? LBL.perfectSub : smash.hint, perfect ? '#fb923c' : '#fde68a', 2.2);
           }
           function attempt() {
             if (!special.active) return false;
             const d = special.t - WINDOWS[lvIndex];
-            resolveSpecial(d >= -0.15 && d <= 0.1 ? 'perfect' : (d >= -0.45 && d <= 0.25 ? 'good' : 'miss'));
+            if (d >= PERFECT[0] && d <= PERFECT[1]) resolveSpecial('perfect');
+            else if (d >= GOOD[0] && d <= GOOD[1]) resolveSpecial('good', d < 0 ? LBL.early : LBL.late);
+            else resolveSpecial('miss', LBL.tooEarly);
             return true;
           }
           function endReplay() {
@@ -3169,7 +3174,7 @@
               special.t += rdt; special.beat += rdt;
               if (special.beat > 0.5) { special.beat = 0; Arena.heart(); }
               me.tx = ball.x;                                        // your player moves under the ball by himself
-              if (special.t > WINDOWS[lvIndex] + 0.25) resolveSpecial('miss');
+              if (special.t > WINDOWS[lvIndex] + GOOD[1]) resolveSpecial('miss', LBL.tooLate);
             }
             me.swing = Math.max(0, me.swing - dt * 4); opp.swing = Math.max(0, opp.swing - dt * 4);
             if (keys.L) me.tx = clamp(me.tx - 2.4 * dt, -1.3, 1.3);
@@ -3252,6 +3257,7 @@
                 // opponent missed: your point
                 myPts++; score += pts(20); excite = 1; modeT = 0;
                 Arena.applause(smash.active ? 1.5 : 1);
+                const slam = smash.active ? smash.kind : '';
                 if (smash.active && frames.length > 20) pendingReplay = true;
                 smash.active = false;
                 if (myPts >= WIN_AT) {
@@ -3259,7 +3265,9 @@
                   say(LBL.win, '', '#fbbf24', 2.4); mode = 'over';
                 } else {
                   SoundEngine.score();
-                  say(LBL.good, LBL.left(WIN_AT - myPts), '#fbbf24', 1.9); mode = 'point';
+                  if (slam) say(slam === 'perfect' ? LBL.monster : LBL.smash, LBL.left(WIN_AT - myPts), slam === 'perfect' ? '#fb923c' : '#fde68a', 1.9);
+                  else say(LBL.good, LBL.left(WIN_AT - myPts), '#fbbf24', 1.9);
+                  mode = 'point';
                 }
                 setScore();
               }
@@ -3558,17 +3566,26 @@
             // timing ring: it shrinks onto the ball — hit when it touches the ball
             const b = P(ball.x, ball.z, ball.h), r0 = 5 * b.s, win = WINDOWS[lvIndex];
             const left = Math.max(0, win - special.t), R = r0 + 55 * (left / win);
-            const d = special.t - win, perfect = d >= -0.15 && d <= 0.1, good = d >= -0.45 && d <= 0.25;
+            const d = special.t - win, perfect = d >= PERFECT[0] && d <= PERFECT[1], good = d >= GOOD[0] && d <= GOOD[1];
             ctx.strokeStyle = perfect ? '#4ade80' : good ? '#fde047' : 'rgba(255,255,255,0.85)'; ctx.lineWidth = perfect ? 4 : 2.5;
             ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.stroke();
             ctx.strokeStyle = 'rgba(74,222,128,0.6)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
             ctx.beginPath(); ctx.arc(b.x, b.y, r0 + 3, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
             ctx.direction = RTL ? 'rtl' : 'ltr'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            const msg = isTouch ? LBL.pressTouch : LBL.pressKey;
-            const pulse = 1 + Math.sin(time * 40) * 0.04;
-            ctx.font = `bold ${Math.round(22 * pulse)}px system-ui, sans-serif`;
-            ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(2,6,23,0.9)'; ctx.strokeText(msg, CX, 250);
-            ctx.fillStyle = '#fde047'; ctx.fillText(msg, CX, 250);
+            if (perfect) {
+              // the right moment: a big green NOW!
+              const pulse = 1 + Math.sin(special.t * 30) * 0.06;
+              ctx.font = `bold ${Math.round(34 * pulse)}px system-ui, sans-serif`;
+              ctx.lineWidth = 6; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(2,6,23,0.9)'; ctx.strokeText(LBL.now, CX, 246);
+              ctx.fillStyle = '#4ade80'; ctx.fillText(LBL.now, CX, 246);
+            } else {
+              // before the moment: wait for the ring
+              const msg = isTouch ? LBL.pressTouch : LBL.pressKey;
+              ctx.font = 'bold 13px system-ui, sans-serif';
+              const w = ctx.measureText(msg).width + 24;
+              ctx.fillStyle = 'rgba(2,6,23,0.82)'; ctx.beginPath(); ctx.roundRect(CX - w / 2, 236, w, 26, 13); ctx.fill();
+              ctx.fillStyle = '#fde047'; ctx.fillText(msg, CX, 249.5);
+            }
             ctx.font = 'bold 10px system-ui, sans-serif'; ctx.fillStyle = '#7dd3fc'; ctx.fillText(LBL.slow, CX, 64);
             ctx.direction = 'ltr';
           }
