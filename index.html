@@ -3697,63 +3697,585 @@
           return;
         }
 
-        // 4. GALAXY RAIDERS
+        // 4. GALAXY RAIDERS — deep space, a detailed ship, three kinds of aliens, divers, explosions, waves, lives and a super bomb
         if (id === 'invaders') {
-          stage.innerHTML = `
-            <div class="text-center mb-2 font-black text-sky-300" id="invScore">Score: 0</div>
-            <canvas id="invCvs" width="420" height="340" class="game-canvas"></canvas>
-            <div dir="ltr" class="flex justify-center gap-3 mt-3">
-              <button id="invL" class="px-5 py-2.5 rounded-xl bg-slate-800 font-black">◀</button>
-              <button id="invF" class="px-6 py-2.5 rounded-xl bg-rose-500 text-white font-black">🔥 FIRE</button>
-              <button id="invR" class="px-5 py-2.5 rounded-xl bg-slate-800 font-black">▶</button>
-            </div>`;
+          const TXT_ALL = {
+            he: { title: 'בחר שלב', names: ['קל', 'בינוני', 'קשה', 'אקסטרה קשה'], reward: m => `נקודות ו־⁦XP ×${m}⁩`, keys: 'אפשר גם במקשים 1–4',
+                  wave: n => `גל ${n}`, waveClear: 'הגל הושמד!', nextWave: n => `מתכוננים לגל ${n}`, over: 'המשחק נגמר', hit: 'נפגעת!', shield: 'המגן הציל אותך!',
+                  bombReadyKey: 'פצצת-על מוכנה! לחץ B', bombReadyTouch: 'פצצת-על מוכנה! גע ב-⚡', bomb: 'פצצת-על!', bombLabel: 'פצצת-על', replay: 'שידור חוזר', skip: 'לחיצה לדילוג',
+                  helpKey: 'חצים או עכבר כדי לזוז · רווח או לחיצה כדי לירות', helpTouch: 'גרור את האצבע כדי לזוז · הספינה יורה לבד', invaded: 'החייזרים נחתו!' },
+            en: { title: 'Choose a level', names: ['Easy', 'Medium', 'Hard', 'Extra Hard'], reward: m => `Points & XP x${m}`, keys: 'Keys 1–4 work too',
+                  wave: n => `WAVE ${n}`, waveClear: 'Wave destroyed!', nextWave: n => `Get ready for wave ${n}`, over: 'GAME OVER', hit: 'Hit!', shield: 'Your shield saved you!',
+                  bombReadyKey: 'Super bomb ready! Press B', bombReadyTouch: 'Super bomb ready! Tap ⚡', bomb: 'SUPER BOMB!', bombLabel: 'SUPER BOMB', replay: 'REPLAY', skip: 'Click to skip',
+                  helpKey: 'Arrows or mouse to move · SPACE or click to fire', helpTouch: 'Drag your finger to move · the ship fires by itself', invaded: 'The aliens landed!' },
+            ar: { title: 'اختر المستوى', names: ['سهل', 'متوسط', 'صعب', 'صعب جدًا'], reward: m => `النقاط و⁦XP ×${m}⁩`, keys: 'يمكنك أيضًا استخدام المفاتيح 1–4',
+                  wave: n => `الموجة ${n}`, waveClear: 'دُمّرت الموجة!', nextWave: n => `استعد للموجة ${n}`, over: 'انتهت اللعبة', hit: 'أُصبت!', shield: 'الدرع أنقذك!',
+                  bombReadyKey: 'القنبلة الخارقة جاهزة! اضغط B', bombReadyTouch: 'القنبلة الخارقة جاهزة! المس ⚡', bomb: 'قنبلة خارقة!', bombLabel: 'قنبلة خارقة', replay: 'إعادة', skip: 'اضغط للتخطي',
+                  helpKey: 'الأسهم أو الفأرة للتحرك · المسافة أو النقر لإطلاق النار', helpTouch: 'اسحب إصبعك للتحرك · السفينة تطلق النار وحدها', invaded: 'هبط الغزاة!' }
+          };
+          const T = TXT_ALL[state.lang] || TXT_ALL.en;
+          const RTL = state.lang !== 'en';
+          // levels: faster formation, more shots, more divers — and a bigger reward
+          const LEVELS = [
+            { color: '#22c55e', mult: 1,   fSpeed: 20, fire: 2.0,  eBullet: 110, dive: 7.0, diveDur: 3.6, need: 16, aim: 0.05 },
+            { color: '#0ea5e9', mult: 1.5, fSpeed: 28, fire: 1.35, eBullet: 140, dive: 4.8, diveDur: 3.0, need: 18, aim: 0.1 },
+            { color: '#f97316', mult: 2,   fSpeed: 38, fire: 0.85, eBullet: 175, dive: 3.2, diveDur: 2.5, need: 20, aim: 0.15 },
+            { color: '#e11d48', mult: 3,   fSpeed: 48, fire: 0.55, eBullet: 215, dive: 2.2, diveDur: 2.1, need: 22, aim: 0.2 }
+          ];
+          let LV = LEVELS[1], lvIndex = 1, hover = -1;
+          try { const saved = parseInt(localStorage.getItem('twist_invaders_level'), 10); if (saved >= 0 && saved < 4) hover = saved; } catch (e) { /* storage unavailable */ }
+          const pts = base => Math.round(base * LV.mult);
+
+          stage.innerHTML = `<div class="text-center mb-2 font-black text-sky-300" id="invScore">Score: 0</div><canvas id="invCvs" width="880" height="680" class="game-canvas"></canvas>`;
           const cvs = document.getElementById('invCvs'), ctx = cvs.getContext('2d');
-          let sx = 190, bullets = [], enemies = [], dir = 1, score = 0, alive = true;
-          for (let r = 0; r < 3; r++) for (let c = 0; c < 7; c++) enemies.push({ x: 30 + c * 50, y: 25 + r * 32, ok: true });
-          const shoot = () => { bullets.push({ x: sx + 18, y: 295 }); SoundEngine.click(); };
-          document.getElementById('invL').onclick = () => sx = Math.max(10, sx - 25);
-          document.getElementById('invR').onclick = () => sx = Math.min(370, sx + 25);
-          document.getElementById('invF').onclick = shoot;
+          ctx.setTransform(2, 0, 0, 2, 0, 0);
+          ctx.direction = 'ltr';
+          cvs.style.userSelect = 'none'; cvs.style.webkitUserSelect = 'none'; cvs.style.webkitTouchCallout = 'none';
+          cvs.addEventListener('contextmenu', e => e.preventDefault());
+          const W = 440, H = 340, CX = 220, SHIP_Y = 304;
+          const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+          const rnd = (a, b) => a + Math.random() * (b - a);
+          const isTouch = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();
+
+          // --- space sounds, made in code with the Web Audio API (no sound files); silent when the site is muted
+          const Sfx = (() => {
+            let noise = null, hum = null, humGain = null, lastBoom = 0;
+            const ac = () => (SoundEngine.ctx ? SoundEngine.ctx() : null);
+            function noiseBuf(a) {
+              if (noise) return noise;
+              noise = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
+              const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+              return noise;
+            }
+            function burst(a, { type = 'lowpass', freq = 900, q = 0.7, vol = 0.3, attack = 0.005, dur = 0.5, delay = 0 }) {
+              const t = a.currentTime + delay, src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+              src.buffer = noiseBuf(a); f.type = type; f.frequency.value = freq; f.Q.value = q;
+              g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+              src.connect(f); f.connect(g); g.connect(a.destination); src.start(t, Math.random()); src.stop(t + dur + 0.05);
+            }
+            function osc(a, { type = 'sine', f0, f1 = f0, vol = 0.2, dur = 0.2, delay = 0 }) {
+              const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
+              o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+              g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+              o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
+            }
+            const safe = fn => (...args) => { try { const a = ac(); if (a) fn(a, ...args); } catch (e) { /* audio unavailable */ } };
+            return {
+              startHum: safe(a => {
+                if (hum) return;
+                hum = a.createOscillator(); hum.type = 'sawtooth'; hum.frequency.value = 52;
+                const f = a.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 180;
+                humGain = a.createGain(); humGain.gain.value = 0.0001; humGain.gain.exponentialRampToValueAtTime(0.025, a.currentTime + 1);
+                hum.connect(f); f.connect(humGain); humGain.connect(a.destination); hum.start();
+              }),
+              stopHum: () => { try { if (hum) hum.stop(); } catch (e) { /* already stopped */ } hum = null; },
+              muteCheck: () => { try { if (humGain) humGain.gain.value = SoundEngine.isMuted() ? 0 : 0.025; } catch (e) { /* ignore */ } },
+              laser: safe(a => osc(a, { type: 'square', f0: 1300, f1: 380, vol: 0.05, dur: 0.11 })),
+              enemyLaser: safe(a => osc(a, { type: 'sawtooth', f0: 520, f1: 160, vol: 0.035, dur: 0.16 })),
+              boom: safe((a, k = 1) => {
+                const now = a.currentTime; if (now - lastBoom < 0.05) return; lastBoom = now;
+                burst(a, { freq: 900 * k + 300, vol: 0.22 * k, dur: 0.35 + 0.25 * k }); osc(a, { f0: 140, f1: 40, vol: 0.18 * k, dur: 0.3 });
+              }),
+              bigBoom: safe(a => { burst(a, { freq: 600, vol: 0.5, attack: 0.01, dur: 1.4 }); osc(a, { f0: 90, f1: 24, vol: 0.55, dur: 1.2 }); burst(a, { type: 'highpass', freq: 1500, vol: 0.25, dur: 0.25 }); }),
+              playerHit: safe(a => { burst(a, { freq: 1400, vol: 0.35, dur: 0.6 }); osc(a, { type: 'sawtooth', f0: 300, f1: 60, vol: 0.12, dur: 0.5 }); }),
+              dive: safe(a => osc(a, { f0: 1400, f1: 300, vol: 0.05, dur: 0.9 })),
+              wave: safe(a => [440, 554, 659, 880].forEach((f, i) => osc(a, { type: 'triangle', f0: f, vol: 0.12, dur: 0.16, delay: i * 0.09 }))),
+              ready: safe(a => [880, 1175, 1568].forEach((f, i) => osc(a, { type: 'sine', f0: f, vol: 0.12, dur: 0.22, delay: i * 0.07 }))),
+              whoosh: safe(a => { osc(a, { f0: 420, f1: 50, vol: 0.16, dur: 0.8 }); burst(a, { freq: 400, vol: 0.14, attack: 0.15, dur: 0.9 }); }),
+              over: safe(a => [392, 330, 262, 196].forEach((f, i) => osc(a, { type: 'triangle', f0: f, vol: 0.14, dur: 0.3, delay: i * 0.2 })))
+            };
+          })();
+
+          // --- the space background: three layers of stars, nebula clouds, a planet
+          const stars = [];
+          [[45, 14, 0.6, 0.5], [32, 34, 1.0, 0.75], [18, 75, 1.6, 1]].forEach(([n, sp, sz, al]) => {
+            for (let i = 0; i < n; i++) stars.push({ x: Math.random() * W, y: Math.random() * H, sp, sz: sz * rnd(0.7, 1.2), al, tw: Math.random() * 6.28 });
+          });
+          const neb = document.createElement('canvas'); neb.width = W; neb.height = H * 2;
+          (() => {
+            const n = neb.getContext('2d');
+            [['168,85,247', 90, 120, 150], ['56,189,248', 330, 260, 170], ['236,72,153', 120, 470, 140], ['99,102,241', 360, 600, 160]].forEach(([c, x, y, r]) => {
+              const g = n.createRadialGradient(x, y, 0, x, y, r);
+              g.addColorStop(0, `rgba(${c},0.22)`); g.addColorStop(0.5, `rgba(${c},0.08)`); g.addColorStop(1, `rgba(${c},0)`);
+              n.fillStyle = g; n.fillRect(0, 0, W, H * 2);
+            });
+          })();
+
+          // --- game state
+          let mode = 'menu', modeT = 0, alive = true, time = 0, score = 0, lives = 3, wave = 0, kills = 0;
+          let flash = '', flashSub = '', flashColor = '#fbbf24', flashT = 0, timeScale = 1, scaleTarget = 1, muteT = 0;
+          const ship = { x: CX, tx: CX, vx: 0, tilt: 0, inv: 0, cool: 0 };
+          const keys = { L: false, R: false, F: false };
+          let pointerFire = false, autoFire = isTouch, pointerX = null;
+          let enemies = [], pb = [], eb = [], parts = [], shake = 0, flashW = 0;
+          const F = { x: 0, dir: 1, y: 0, speed: 0 };            // the formation
+          let fireT = 0, diveT = 0;
+          let bomb = null, bombReadyShown = false;               // super bomb
+          let frames = [], rIdx = 0, inReplay = false, rFocus = { x: CX, y: 120 };
+          function say(title, sub, color, sec) { flash = title; flashSub = sub; flashColor = color; flashT = sec; }
+          function setScore() { document.getElementById('invScore').textContent = `Score: ${score}`; }
+
+          const TYPES = [
+            { pts: 30, color: '#e879f9', glow: '232,121,249' },   // top row: squid
+            { pts: 20, color: '#38bdf8', glow: '56,189,248' },    // middle rows: crab
+            { pts: 10, color: '#4ade80', glow: '74,222,128' }     // bottom rows: bug
+          ];
+          function spawnWave() {
+            wave++; enemies = [];
+            const rows = Math.min(5, 3 + Math.floor((wave - 1) / 2)), cols = 8;
+            for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+              const type = r === 0 ? 0 : r <= Math.floor(rows / 2) ? 1 : 2;
+              enemies.push({ type, c, r, x: 0, y: -40 - r * 30, alive: true, state: 'form', u: 0, flap: Math.random() * 6.28, rot: 0, enter: 0.6 + r * 0.12 + c * 0.03 });
+            }
+            F.x = 0; F.dir = 1; F.y = 0; F.speed = LV.fSpeed * Math.pow(1.08, wave - 1);
+            fireT = LV.fire; diveT = LV.dive * 0.7;
+            say(T.wave(wave), '', '#7dd3fc', 1.6); Sfx.wave();
+          }
+          const slot = en => ({ x: 70 + en.c * 40 + F.x, y: 46 + en.r * 30 + F.y });
+
+          // --- particles: sparks, debris, rings
+          function explode(x, y, color, big) {
+            const n = big ? 46 : 22;
+            for (let i = 0; i < n; i++) {
+              const a = Math.random() * 6.28, sp = rnd(40, big ? 260 : 170);
+              parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(0.35, big ? 1.1 : 0.7), age: 0, color: Math.random() < 0.4 ? '#fde68a' : color, size: rnd(1, big ? 3.2 : 2.4), kind: 'spark' });
+            }
+            for (let i = 0; i < (big ? 10 : 5); i++) {
+              const a = Math.random() * 6.28, sp = rnd(30, 110);
+              parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(0.6, 1.2), age: 0, color, size: rnd(2, 4.5), kind: 'debris', rot: Math.random() * 6, vr: rnd(-9, 9) });
+            }
+            parts.push({ x, y, life: big ? 0.7 : 0.4, age: 0, kind: 'ring', size: big ? 70 : 32, color });
+            if (parts.length > 900) parts.splice(0, parts.length - 900);
+          }
+
+          // --- level menu
+          const BTN = [0, 1, 2, 3].map(i => ({ x: (i % 2 === 1) !== RTL ? CX + 8 : CX - 178, y: i < 2 ? 104 : 174, w: 170, h: 62 }));
+          const btnAt = (px, py) => BTN.findIndex(b => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h);
+          function chooseLevel(i) {
+            if (mode !== 'menu' || i < 0 || i > 3) return;
+            lvIndex = i; LV = LEVELS[i]; SoundEngine.click(); Sfx.startHum();
+            try { localStorage.setItem('twist_invaders_level', String(i)); } catch (e) { /* storage unavailable */ }
+            mode = 'play'; modeT = 0; spawnWave();
+          }
+          const BOMB_BTN = { x: W - 34, y: H - 34, r: 22 };
+          const bombReady = () => kills >= LV.need && !bomb && mode === 'play';
+          function canvasPoint(e) {
+            const r = cvs.getBoundingClientRect();
+            return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
+          }
+
+          // --- the super bomb: time slows down, a shock wave rolls out from your ship and every alien it touches blows up
+          function fireBomb() {
+            if (!bombReady()) return;
+            kills = 0; bombReadyShown = false;
+            bomb = { t: 0, R: 0, done: false, total: 0, count: 0 };
+            scaleTarget = 0.25; flashW = 1; shake = 1; frames = [];
+            eb = [];
+            Sfx.whoosh(); Sfx.bigBoom();
+            say(T.bomb, '', '#fde047', 2.2);
+          }
+          function endReplay() {
+            if (mode !== 'replay') return;
+            frames = []; mode = 'play'; modeT = 0;
+            if (!enemies.some(en => en.alive)) {
+              score += pts(50); setScore(); mode = 'waveclear'; modeT = 0.4;
+              say(T.waveClear, T.nextWave(wave + 1), '#4ade80', 1.6); Sfx.ready();
+            }
+          }
+
+          // --- controls
+          cvs.addEventListener('pointermove', e => {
+            const p = canvasPoint(e);
+            if (mode === 'menu') { const i = btnAt(p.x, p.y); if (i >= 0) hover = i; cvs.style.cursor = i >= 0 ? 'pointer' : ''; return; }
+            cvs.style.cursor = 'none';
+            if (e.pointerType === 'touch' || e.buttons || pointerX !== null || e.pointerType === 'mouse') pointerX = p.x;
+          });
+          cvs.addEventListener('pointerdown', e => {
+            const p = canvasPoint(e);
+            if (mode === 'menu') { chooseLevel(btnAt(p.x, p.y)); return; }
+            if (mode === 'replay') { endReplay(); return; }
+            if (Math.hypot(p.x - BOMB_BTN.x, p.y - BOMB_BTN.y) < BOMB_BTN.r + 6 && bombReady()) { fireBomb(); return; }
+            if (e.pointerType === 'touch') autoFire = true;
+            try { cvs.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+            pointerX = p.x; pointerFire = true;
+          });
+          const onUp = () => { pointerFire = false; };
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
           const onKey = e => {
-            if (e.key === 'ArrowLeft') sx = Math.max(10, sx - 20);
-            if (e.key === 'ArrowRight') sx = Math.min(370, sx + 20);
-            if (e.key === ' ') { e.preventDefault(); shoot(); }
+            const down = e.type === 'keydown', k = e.key;
+            if (mode === 'menu') {
+              if (down && k >= '1' && k <= '4') { e.preventDefault(); chooseLevel(Number(k) - 1); }
+              else if (down && k === 'Enter' && hover >= 0) { e.preventDefault(); chooseLevel(hover); }
+              return;
+            }
+            if (mode === 'replay') { if (down && (k === ' ' || k === 'Enter')) { e.preventDefault(); endReplay(); } return; }
+            if (k === 'ArrowLeft') { keys.L = down; pointerX = null; e.preventDefault(); }
+            else if (k === 'ArrowRight') { keys.R = down; pointerX = null; e.preventDefault(); }
+            else if (k === ' ') { keys.F = down; e.preventDefault(); }
+            else if (down && (k === 'b' || k === 'B' || k === 'נ' || k === 'Enter')) { e.preventDefault(); fireBomb(); }
           };
           window.addEventListener('keydown', onKey);
-          function loop() {
-            if (!alive) return;
-            let edge = false;
+          window.addEventListener('keyup', onKey);
+
+          // --- per-frame update
+          function hurtShip() {
+            if (ship.inv > 0 || mode !== 'play') return;
+            explode(ship.x, SHIP_Y, '#38bdf8', true); Sfx.playerHit(); shake = 1; flashW = 0.5;
+            if (lives === 1 && consumeShieldIfAvailable()) { say(T.shield, '', '#7dd3fc', 1.6); ship.inv = 2.2; return; }
+            lives--; ship.inv = 2.2;
+            if (lives <= 0) { mode = 'over'; modeT = 0; say(T.over, '', '#f87171', 2.6); Sfx.over(); return; }
+            say(T.hit, '', '#f87171', 1.1);
+          }
+          function step(rdt) {
+            timeScale += (scaleTarget - timeScale) * Math.min(1, rdt * 8);
+            const dt = rdt * timeScale;
+            time += dt; modeT += rdt;
+            flashT = Math.max(0, flashT - rdt); flashW = Math.max(0, flashW - rdt * 2); shake = Math.max(0, shake - rdt * 2.4);
+            muteT += rdt; if (muteT > 0.5) { muteT = 0; Sfx.muteCheck(); }
+            stars.forEach(s => { s.y += s.sp * dt * (bomb ? 4 : 1); if (s.y > H) { s.y = -2; s.x = Math.random() * W; } });
+            parts.forEach(p => {
+              p.age += dt;
+              if (p.kind !== 'ring') { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 1 - dt * 1.6; p.vy *= 1 - dt * 1.6; if (p.kind === 'debris') { p.vy += 60 * dt; p.rot += p.vr * dt; } }
+            });
+            parts = parts.filter(p => p.age < p.life);
+            if (mode === 'replay') { rIdx += rdt * 60 * 0.5; if (rIdx >= frames.length - 1) endReplay(); return; }
+            if (mode === 'menu') return;
+
+            // ship: arrows, mouse or finger
+            const spd = 260;
+            if (keys.L) ship.tx = clamp(ship.tx - spd * dt * 1.4, 18, W - 18);
+            if (keys.R) ship.tx = clamp(ship.tx + spd * dt * 1.4, 18, W - 18);
+            if (pointerX !== null && !keys.L && !keys.R) ship.tx = clamp(pointerX, 18, W - 18);
+            const nx = ship.x + (ship.tx - ship.x) * Math.min(1, dt * 12);
+            ship.vx = (nx - ship.x) / Math.max(dt, 0.001); ship.x = nx;
+            ship.tilt += (clamp(ship.vx / 700, -0.35, 0.35) - ship.tilt) * Math.min(1, dt * 10);
+            ship.inv = Math.max(0, ship.inv - dt); ship.cool -= dt;
+            const firing = keys.F || pointerFire || autoFire;
+            if (firing && ship.cool <= 0 && (mode === 'play' || mode === 'waveclear')) {
+              pb.push({ x: ship.x - 6, y: SHIP_Y - 12 }, { x: ship.x + 6, y: SHIP_Y - 12 }); ship.cool = 0.24; Sfx.laser();
+            }
+            pb.forEach(b => b.y -= 430 * dt); pb = pb.filter(b => b.y > -10);
+            eb.forEach(b => { b.x += b.vx * dt; b.y += b.vy * dt; }); eb = eb.filter(b => b.y < H + 10 && b.x > -10 && b.x < W + 10);
+
+            if (mode === 'over') { if (modeT > 2.6) { alive = false; finishGameRound('invaders', score); } return; }
+            if (mode === 'waveclear') { if (modeT > 2.0) { mode = 'play'; modeT = 0; spawnWave(); } return; }
+
+            // formation sways and creeps down
+            const sm = getSpeedMult();
+            F.x += F.dir * F.speed * sm * dt;
+            const formXs = enemies.filter(en => en.alive && en.state === 'form').map(en => 70 + en.c * 40 + F.x);
+            if (formXs.length && (Math.max(...formXs) > W - 24 || Math.min(...formXs) < 24)) { F.dir *= -1; F.x += F.dir * 2; F.y += 7 + wave * 0.4; }
             enemies.forEach(en => {
-              if (!en.ok || !alive) return;
-              en.x += dir * 1.1 * getSpeedMult();
-              if (en.x < 10 || en.x > 380) edge = true;
-              if (en.y > 280) {
-                // FIX: shield pushes ALL invaders up once; otherwise the round ends once
-                if (consumeShieldIfAvailable()) { enemies.forEach(e2 => e2.y -= 70); }
-                else { alive = false; finishGameRound('invaders', score); }
+              if (!en.alive) return;
+              en.flap += dt * 6;
+              const s = slot(en);
+              if (en.enter > 0) { en.enter -= dt; en.x = s.x; en.y = s.y - Math.max(0, en.enter) * 220; return; }
+              if (en.state === 'form') { en.x = s.x; en.y = s.y; en.rot *= 0.9; }
+              else if (en.state === 'dive') {
+                // swoop down toward your ship in an S-curve, firing on the way
+                en.u += dt / (LV.diveDur / sm);
+                const u = en.u, px = en.x;
+                en.x = en.sx + (en.tx - en.sx) * u + Math.sin(u * Math.PI * 2) * 60 * en.side;
+                en.y = en.sy + (H + 40 - en.sy) * u;
+                en.rot = Math.atan2(en.x - px, 1) * 0.6;
+                if (!en.shot && u > 0.3) { en.shot = true; const dx = ship.x - en.x, dy = SHIP_Y - en.y, d = Math.hypot(dx, dy) || 1; eb.push({ x: en.x, y: en.y + 8, vx: dx / d * LV.eBullet, vy: dy / d * LV.eBullet }); Sfx.enemyLaser(); }
+                if (Math.hypot(en.x - ship.x, en.y - SHIP_Y) < 20) { en.alive = false; explode(en.x, en.y, TYPES[en.type].color, false); Sfx.boom(0.8); hurtShip(); }
+                if (u >= 1) { en.state = 'return'; en.u = 0; en.y = -20; }
+              } else if (en.state === 'return') {
+                en.u += dt / 1.2; en.x += (s.x - en.x) * Math.min(1, dt * 4); en.y = -20 + (s.y + 20) * Math.min(1, en.u);
+                if (en.u >= 1) en.state = 'form';
+              }
+              if (en.state === 'form' && en.y > SHIP_Y - 26) {
+                // the aliens reached your ship: you lose a life and the formation is pushed back up
+                say(T.invaded, '', '#f87171', 1.4); F.y = Math.max(0, F.y - 120); hurtShip();
               }
             });
-            if (!alive) return;
-            if (edge) { dir *= -1; enemies.forEach(en => en.y += 14); }
-            bullets.forEach(b => b.y -= 6);
-            bullets = bullets.filter(b => b.y > 0);
-            bullets.forEach(b => {
+            // aliens shoot
+            fireT -= dt * sm;
+            const shooters = enemies.filter(en => en.alive && en.state === 'form' && en.enter <= 0);
+            if (fireT <= 0 && shooters.length && !bomb) {
+              fireT = LV.fire * Math.pow(0.93, wave - 1) * rnd(0.6, 1.4);
+              const near = shooters.filter(en => Math.abs(en.x - ship.x) < 70);
+              const pool = near.length && Math.random() < 0.6 ? near : shooters;   // they like to shoot from right above you
+              const sh = pool[Math.floor(Math.random() * pool.length)];
+              eb.push({ x: sh.x, y: sh.y + 10, vx: (ship.x - sh.x) * LV.aim, vy: LV.eBullet }); Sfx.enemyLaser();
+            }
+            // a diver leaves the formation now and then
+            diveT -= dt * sm;
+            if (diveT <= 0 && shooters.length && !bomb) {
+              diveT = LV.dive * rnd(0.7, 1.3);
+              const d = shooters[Math.floor(Math.random() * shooters.length)];
+              Object.assign(d, { state: 'dive', u: 0, sx: d.x, sy: d.y, tx: clamp(ship.x + rnd(-40, 40), 30, W - 30), side: Math.random() < 0.5 ? -1 : 1, shot: false });
+              Sfx.dive();
+            }
+            // your lasers hit aliens
+            pb.forEach(b => {
               enemies.forEach(en => {
-                if (en.ok && b.x > en.x && b.x < en.x + 28 && b.y > en.y && b.y < en.y + 20) {
-                  en.ok = false; b.y = -50; score += 15; SoundEngine.score();
-                  document.getElementById('invScore').textContent = `Score: ${score}`;
+                if (!en.alive || b.y < -5 || en.enter > 0) return;
+                if (Math.abs(b.x - en.x) < 13 && Math.abs(b.y - en.y) < 11) {
+                  en.alive = false; b.y = -50; kills++;
+                  score += pts(TYPES[en.type].pts * (en.state === 'dive' ? 2 : 1)); setScore();
+                  explode(en.x, en.y, TYPES[en.type].color, false); Sfx.boom(0.7); shake = Math.max(shake, 0.25);
                 }
               });
             });
-            if (enemies.every(en => !en.ok)) { alive = false; finishGameRound('invaders', score + 50); return; }
-            ctx.fillStyle = '#090e1c'; ctx.fillRect(0, 0, 420, 340);
-            ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.roundRect(sx, 305, 36, 16, 5); ctx.fill();
-            ctx.fillStyle = '#fbbf24'; bullets.forEach(b => ctx.fillRect(b.x, b.y, 4, 10));
-            ctx.fillStyle = '#a855f7'; enemies.forEach(en => { if (en.ok) { ctx.beginPath(); ctx.roundRect(en.x, en.y, 28, 20, 4); ctx.fill(); } });
+            // alien lasers hit you
+            eb.forEach(b => { if (Math.abs(b.x - ship.x) < 13 && Math.abs(b.y - SHIP_Y) < 10 && ship.inv <= 0) { b.y = H + 50; hurtShip(); } });
+            if (bombReady() && !bombReadyShown) { bombReadyShown = true; Sfx.ready(); say(isTouch ? T.bombReadyTouch : T.bombReadyKey, '', '#fde047', 2.2); }
+
+            // the super bomb's shock wave
+            if (bomb) {
+              bomb.t += rdt; bomb.R = bomb.t * 520;
+              enemies.forEach(en => {
+                if (en.alive && Math.hypot(en.x - ship.x, en.y - SHIP_Y) < bomb.R) {
+                  en.alive = false; bomb.count++;
+                  score += pts(TYPES[en.type].pts); setScore();
+                  explode(en.x, en.y, TYPES[en.type].color, true); Sfx.boom(1);
+                }
+              });
+              frames.push({ shipX: ship.x, tilt: ship.tilt, R: bomb.R, enemies: enemies.map(en => ({ x: en.x, y: en.y, type: en.type, alive: en.alive, flap: en.flap, rot: en.rot })), parts: parts.map(p => ({ ...p })), flashW, pb: pb.map(b => ({ ...b })) });
+              if (bomb.t > 1.3) {
+                scaleTarget = 1; bomb = null;
+                if (frames.length > 20) {
+                  // the replay camera looks at the middle of the aliens that blew up
+                  const hitList = frames[0].enemies.filter(en => en.alive);
+                  if (hitList.length) rFocus = { x: hitList.reduce((a, en) => a + en.x, 0) / hitList.length, y: clamp(hitList.reduce((a, en) => a + en.y, 0) / hitList.length, 70, 220) };
+                  mode = 'replay'; rIdx = 0; flashT = 0; return;
+                }
+              }
+            }
+            if (mode === 'play' && !bomb && !enemies.some(en => en.alive)) {   // (wait for the bomb to finish first)
+              score += pts(50); setScore(); mode = 'waveclear'; modeT = 0;
+              say(T.waveClear, T.nextWave(wave + 1), '#4ade80', 1.9); Sfx.ready();
+            }
+          }
+
+          // --- drawing
+          function drawSpace() {
+            ctx.fillStyle = '#040713'; ctx.fillRect(0, 0, W, H);
+            const ny = (time * 8) % (H * 2);
+            ctx.drawImage(neb, 0, ny - H * 2, W, H * 2); ctx.drawImage(neb, 0, ny, W, H * 2);
+            // a distant planet with a ring
+            const px = 372, py = 62 + Math.sin(time * 0.1) * 4;
+            const pg = ctx.createRadialGradient(px - 10, py - 10, 4, px, py, 30);
+            pg.addColorStop(0, '#fdba74'); pg.addColorStop(0.6, '#c2410c'); pg.addColorStop(1, '#431407');
+            ctx.strokeStyle = 'rgba(253,230,138,0.45)'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.ellipse(px, py, 48, 11, -0.35, Math.PI, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(px, py, 28, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.ellipse(px, py, 48, 11, -0.35, 0, Math.PI); ctx.stroke();
+            stars.forEach(s => {
+              const a = s.al * (0.7 + 0.3 * Math.sin(time * 3 + s.tw));
+              ctx.fillStyle = `rgba(255,255,255,${a})`;
+              if (bomb) ctx.fillRect(s.x, s.y - s.sz * 6, s.sz, s.sz * 7); else ctx.fillRect(s.x, s.y, s.sz, s.sz);
+            });
+          }
+          function drawShip(x, tilt) {
+            if (mode === 'over' && !inReplay) return;
+            if (ship.inv > 0 && Math.floor(ship.inv * 12) % 2 === 0 && !inReplay) return;
+            ctx.save(); ctx.translate(x, SHIP_Y); ctx.rotate(tilt);
+            // engine flames
+            const fl = rnd(8, 15);
+            [-5, 5].forEach(ox => {
+              const g = ctx.createLinearGradient(0, 8, 0, 8 + fl);
+              g.addColorStop(0, '#fef08a'); g.addColorStop(0.5, '#fb923c'); g.addColorStop(1, 'rgba(239,68,68,0)');
+              ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(ox - 3, 8); ctx.lineTo(ox + 3, 8); ctx.lineTo(ox, 8 + fl); ctx.fill();
+            });
+            // body and wings
+            const body = ctx.createLinearGradient(-14, 0, 14, 0);
+            body.addColorStop(0, '#94a3b8'); body.addColorStop(0.5, '#f8fafc'); body.addColorStop(1, '#64748b');
+            ctx.fillStyle = body;
+            ctx.beginPath(); ctx.moveTo(0, -17); ctx.lineTo(6, -5); ctx.lineTo(16, 7); ctx.lineTo(16, 10); ctx.lineTo(6, 8); ctx.lineTo(3, 11); ctx.lineTo(-3, 11); ctx.lineTo(-6, 8); ctx.lineTo(-16, 10); ctx.lineTo(-16, 7); ctx.lineTo(-6, -5); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = '#ef4444'; ctx.fillRect(-16, 6, 3, 5); ctx.fillRect(13, 6, 3, 5);
+            ctx.fillStyle = '#0ea5e9'; ctx.fillRect(-9, 2, 3, 6); ctx.fillRect(6, 2, 3, 6);
+            const cp = ctx.createLinearGradient(0, -10, 0, 0);
+            cp.addColorStop(0, '#a5f3fc'); cp.addColorStop(1, '#0369a1');
+            ctx.fillStyle = cp; ctx.beginPath(); ctx.ellipse(0, -5, 3, 6, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          }
+          function drawAlien(en) {
+            const t = TYPES[en.type], f = Math.sin(en.flap);
+            ctx.save(); ctx.translate(en.x, en.y); ctx.rotate(en.rot || 0);
+            const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 18);
+            g.addColorStop(0, `rgba(${t.glow},0.35)`); g.addColorStop(1, `rgba(${t.glow},0)`);
+            ctx.fillStyle = g; ctx.fillRect(-18, -18, 36, 36);
+            ctx.fillStyle = t.color; ctx.strokeStyle = t.color; ctx.lineCap = 'round';
+            if (en.type === 0) {
+              // squid: a dome with waving tentacles
+              ctx.beginPath(); ctx.arc(0, -1, 9, Math.PI, Math.PI * 2); ctx.lineTo(9, 3); ctx.lineTo(-9, 3); ctx.fill();
+              ctx.lineWidth = 2;
+              for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * 3.5, 3); ctx.quadraticCurveTo(i * 3.5 + f * 3, 7, i * 3.5 - f * 2, 11); ctx.stroke(); }
+            } else if (en.type === 1) {
+              // crab: a wide body with claws that open and close
+              ctx.beginPath(); ctx.roundRect(-9, -6, 18, 12, 5); ctx.fill();
+              ctx.lineWidth = 2.5;
+              ctx.beginPath(); ctx.moveTo(-9, -1); ctx.lineTo(-14, -6 - f * 3); ctx.moveTo(9, -1); ctx.lineTo(14, -6 - f * 3);
+              ctx.moveTo(-6, 6); ctx.lineTo(-8, 10); ctx.moveTo(6, 6); ctx.lineTo(8, 10); ctx.stroke();
+            } else {
+              // bug: a round body with flapping wings
+              ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.ellipse(-8, -2, 6, 3.5 + f * 1.5, -0.4, 0, Math.PI * 2); ctx.ellipse(8, -2, 6, 3.5 + f * 1.5, 0.4, 0, Math.PI * 2); ctx.fill();
+              ctx.globalAlpha = 1; ctx.beginPath(); ctx.ellipse(0, 1, 6, 7, 0, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-3, -2, 2.3, 0, Math.PI * 2); ctx.arc(3, -2, 2.3, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(-3, -1.6, 1.1, 0, Math.PI * 2); ctx.arc(3, -1.6, 1.1, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          }
+          function drawShots(pbList) {
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            pbList.forEach(b => { ctx.fillStyle = 'rgba(56,189,248,0.35)'; ctx.fillRect(b.x - 2.5, b.y - 2, 5, 14); ctx.fillStyle = '#e0f2fe'; ctx.fillRect(b.x - 1, b.y, 2, 10); });
+            eb.forEach(b => {
+              const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, 6);
+              g.addColorStop(0, '#fff1f2'); g.addColorStop(0.4, '#fb7185'); g.addColorStop(1, 'rgba(244,63,94,0)');
+              ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, 6, 0, Math.PI * 2); ctx.fill();
+            });
+            ctx.restore();
+          }
+          function drawParts(list) {
+            ctx.save();
+            list.forEach(p => {
+              const k = 1 - p.age / p.life;
+              if (p.kind === 'ring') {
+                ctx.strokeStyle = `rgba(255,255,255,${0.8 * k})`; ctx.lineWidth = 3 * k + 0.5;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 - k * k), 0, Math.PI * 2); ctx.stroke();
+              } else if (p.kind === 'debris') {
+                ctx.globalAlpha = k; ctx.fillStyle = p.color;
+                ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.66); ctx.restore();
+                ctx.globalAlpha = 1;
+              }
+            });
+            ctx.globalCompositeOperation = 'lighter';
+            list.forEach(p => {
+              if (p.kind !== 'spark') return;
+              const k = 1 - p.age / p.life;
+              ctx.fillStyle = p.color; ctx.globalAlpha = k;
+              ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (0.5 + k), 0, Math.PI * 2); ctx.fill();
+            });
+            ctx.restore();
+          }
+          function drawShockwave(x, R) {
+            if (!R) return;
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            const g = ctx.createRadialGradient(x, SHIP_Y, Math.max(0, R - 26), x, SHIP_Y, R);
+            g.addColorStop(0, 'rgba(253,224,71,0)'); g.addColorStop(0.7, 'rgba(253,224,71,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0.8)');
+            ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, SHIP_Y, R, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          }
+          function txt(s, x, y, size, color, rtl) {
+            ctx.direction = rtl === false ? 'ltr' : (RTL ? 'rtl' : 'ltr'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.font = `bold ${size}px system-ui, sans-serif`; ctx.fillStyle = color; ctx.fillText(s, x, y); ctx.direction = 'ltr';
+          }
+          function drawHud() {
+            // level badge, wave, lives
+            ctx.direction = RTL ? 'rtl' : 'ltr'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 10px system-ui, sans-serif';
+            const lt = `${T.names[lvIndex]} · ⁦×${LV.mult}⁩`, lw = ctx.measureText(lt).width + 14;
+            ctx.fillStyle = LV.color; ctx.beginPath(); ctx.roundRect(8, 8, lw, 16, 8); ctx.fill();
+            ctx.fillStyle = '#ffffff'; ctx.fillText(lt, 8 + lw / 2, 16.5);
+            ctx.fillStyle = 'rgba(2,6,23,0.7)'; ctx.beginPath(); ctx.roundRect(CX - 38, 7, 76, 18, 9); ctx.fill();
+            ctx.fillStyle = '#7dd3fc'; ctx.fillText(T.wave(Math.max(1, wave)), CX, 16.5);
+            ctx.direction = 'ltr';
+            for (let i = 0; i < 3; i++) {
+              const hx = W - 16 - i * 17, on = i < lives;
+              ctx.fillStyle = on ? '#f43f5e' : 'rgba(148,163,184,0.3)';
+              ctx.beginPath(); ctx.moveTo(hx, 21); ctx.bezierCurveTo(hx - 9, 14, hx - 6, 7, hx, 11); ctx.bezierCurveTo(hx + 6, 7, hx + 9, 14, hx, 21); ctx.fill();
+            }
+            // super bomb meter + button
+            const k = Math.min(1, kills / LV.need), ready = bombReady();
+            const bx = BOMB_BTN.x, by = BOMB_BTN.y;
+            ctx.fillStyle = 'rgba(2,6,23,0.75)'; ctx.beginPath(); ctx.arc(bx, by, BOMB_BTN.r, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = 'rgba(148,163,184,0.35)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(bx, by, BOMB_BTN.r - 3, 0, Math.PI * 2); ctx.stroke();
+            ctx.strokeStyle = ready ? '#fde047' : '#f59e0b'; ctx.beginPath(); ctx.arc(bx, by, BOMB_BTN.r - 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
+            const pulse = ready ? 1 + Math.sin(time * 10) * 0.12 : 1;
+            ctx.font = `${Math.round(16 * pulse)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.globalAlpha = ready ? 1 : 0.45; ctx.fillText('⚡', bx, by + 1); ctx.globalAlpha = 1;
+            txt(T.bombLabel, bx, by - BOMB_BTN.r - 7, 8, ready ? '#fde047' : '#94a3b8');
+            if (mode === 'play' && modeT < 3.5 && wave === 1) {
+              const help = isTouch ? T.helpTouch : T.helpKey;
+              ctx.font = 'bold 10px system-ui, sans-serif'; ctx.direction = RTL ? 'rtl' : 'ltr';
+              const w = ctx.measureText(help).width + 20;
+              ctx.fillStyle = 'rgba(2,6,23,0.75)'; ctx.beginPath(); ctx.roundRect(CX - w / 2, 258, w, 20, 10); ctx.fill();
+              ctx.fillStyle = '#cbd5e1'; ctx.fillText(help, CX, 268.5); ctx.direction = 'ltr';
+            }
+            if (flashT > 0) {
+              ctx.globalAlpha = Math.min(1, flashT * 2);
+              ctx.direction = RTL ? 'rtl' : 'ltr'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+              const ty = flashSub ? 150 : 160;
+              ctx.font = 'bold 28px system-ui, sans-serif'; ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(2,6,23,0.9)';
+              ctx.strokeText(flash, CX, ty); ctx.fillStyle = flashColor; ctx.fillText(flash, CX, ty);
+              if (flashSub) {
+                ctx.font = 'bold 14px system-ui, sans-serif';
+                const sw = ctx.measureText(flashSub).width + 22;
+                ctx.fillStyle = 'rgba(2,6,23,0.8)'; ctx.beginPath(); ctx.roundRect(CX - sw / 2, ty + 16, sw, 24, 12); ctx.fill();
+                ctx.fillStyle = '#ffffff'; ctx.fillText(flashSub, CX, ty + 28.5);
+              }
+              ctx.globalAlpha = 1; ctx.direction = 'ltr';
+            }
+          }
+          function drawMenu() {
+            ctx.fillStyle = 'rgba(2,6,23,0.6)'; ctx.fillRect(0, 0, W, H);
+            txt('🚀', CX, 50, 30, '#ffffff', false);
+            txt(T.title, CX, 84, 22, '#ffffff');
+            BTN.forEach((b, i) => {
+              const L = LEVELS[i], on = i === hover;
+              ctx.fillStyle = on ? L.color : 'rgba(15,23,42,0.92)'; ctx.strokeStyle = L.color; ctx.lineWidth = on ? 3 : 2;
+              ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 14); ctx.fill(); ctx.stroke();
+              txt(T.names[i], b.x + b.w / 2, b.y + 17, 17, '#ffffff');
+              txt(RTL ? '☆'.repeat(3 - i) + '★'.repeat(i + 1) : '★'.repeat(i + 1) + '☆'.repeat(3 - i), b.x + b.w / 2, b.y + 35, 13, on ? '#ffffff' : '#facc15', false);
+              txt(String(i + 1), RTL ? b.x + b.w - 12 : b.x + 12, b.y + 12, 9, on ? 'rgba(255,255,255,0.85)' : 'rgba(148,163,184,0.8)', false);
+              ctx.font = 'bold 10.5px system-ui, sans-serif'; txt(T.reward(L.mult), b.x + b.w / 2, b.y + 51, 10.5, on ? '#ffffff' : '#cbd5e1');
+            });
+            txt(T.keys, CX, 258, 11, '#94a3b8');
+            txt(isTouch ? T.helpTouch : T.helpKey, CX, 280, 10, '#64748b');
+          }
+          function drawReplayOverlay() {
+            ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, W, 18); ctx.fillRect(0, H - 18, W, 18);
+            ctx.fillStyle = 'rgba(2,6,23,0.85)'; ctx.beginPath(); ctx.roundRect(W - 112, 24, 102, 22, 6); ctx.fill();
+            if (Math.floor(modeT * 5) % 2 === 0) { ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(W - 100, 35, 4, 0, Math.PI * 2); ctx.fill(); }
+            txt(T.replay, W - 56, 35.5, 11, '#ffffff');
+            txt(T.skip, CX, H - 9, 9, '#cbd5e1');
+          }
+          function drawWorld(v, zoom) {
+            ctx.save();
+            if (shake > 0 && !inReplay) ctx.translate((Math.random() - 0.5) * 8 * shake, (Math.random() - 0.5) * 8 * shake);
+            if (zoom > 0) {
+              // replay camera: closer to the blast
+              const z = 1 + 0.3 * zoom, fx = rFocus.x, fy = rFocus.y;
+              ctx.translate(fx, fy); ctx.scale(z, z); ctx.translate(-fx, -fy);
+            }
+            drawSpace();
+            v.enemies.forEach(en => { if (en.alive) drawAlien(en); });
+            drawShots(v.pb);
+            drawShockwave(v.shipX, v.R);
+            drawShip(v.shipX, v.tilt);
+            drawParts(v.parts);
+            ctx.restore();
+            if (v.flashW > 0) { ctx.fillStyle = `rgba(255,255,255,${v.flashW * (inReplay ? 0.35 : 0.7)})`; ctx.fillRect(0, 0, W, H); }
+          }
+          function draw() {
+            if (mode === 'replay' && frames.length) {
+              const f = frames[Math.min(frames.length - 1, Math.floor(rIdx))], n = frames.length - 1;
+              const z = Math.min(1, rIdx / 15, (n - rIdx) / 15);
+              inReplay = true;
+              drawWorld({ shipX: f.shipX, tilt: f.tilt, R: f.R, enemies: f.enemies, parts: f.parts, pb: f.pb, flashW: f.flashW }, Math.max(0, z));
+              inReplay = false;
+              drawReplayOverlay();
+              return;
+            }
+            drawWorld({ shipX: ship.x, tilt: ship.tilt, R: bomb ? bomb.R : 0, enemies, parts, pb, flashW }, 0);
+            if (bomb) { ctx.fillStyle = 'rgba(56,189,248,0.08)'; ctx.fillRect(0, 0, W, H); }
+            if (mode === 'menu') drawMenu(); else drawHud();
+          }
+
+          let last = performance.now();
+          function loop(now) {
+            if (!alive) return;
+            const dt = Math.min(0.033, (now - last) / 1000); last = now;
+            step(dt);
+            if (!alive) return;
+            draw();
             requestAnimationFrame(loop);
           }
-          requestAnimationFrame(loop);
-          activeCleanup = () => { alive = false; window.removeEventListener('keydown', onKey); };
+          requestAnimationFrame(loop); // starts on the level menu
+          activeCleanup = () => { alive = false; Sfx.stopHum(); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp); };
           return;
         }
 
