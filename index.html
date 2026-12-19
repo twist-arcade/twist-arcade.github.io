@@ -13,6 +13,8 @@
   <meta charset="UTF-8" />
   <meta name="copyright" content="© 2026 Twist Arcade. All rights reserved." />
   <meta name="google-site-verification" content="6GlD6K1wNkLzdXboe8HtkrCTgpq_wSboAB8KA9z4cd0" />
+  <!-- Umami: a visitor counter without cookies (how many came, from which country, how long they stayed, which games they played) -->
+  <script defer src="https://cloud.umami.is/script.js" data-website-id="a14ed493-e2f5-48a6-8dc8-a4548db35721"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>טוויסט (Twist) - פורטל משחקים</title>
   <!-- Tailwind CSS is built into the file (no internet needed, no production warning) -->
@@ -2731,10 +2733,16 @@
       /* =========================================================================
          15. GAME ARENA WRAPPER + ALL 25 COMPLETE PLAYABLE GAMES
       ========================================================================= */
+      // the visitor counter (Umami): records an event; does nothing if the counter did not load
+      function twistTrack(name, data) {
+        try { if (window.umami && typeof window.umami.track === 'function') window.umami.track(name, data); } catch (e) { /* counter unavailable */ }
+      }
+
       function launchGame(gameId, autoFreeDouble = false) {
         clearActiveGame();
         roundFinished = false;
         const game = GAMES.find(g => g.id === gameId) || GAMES[0];
+        twistTrack('game-start', { game: game.id });
         roundPowerUps = { double: false, shieldLeft: 0, magnet: false };
 
         if (autoFreeDouble && state.puVouchers.double > 0) {
@@ -2843,7 +2851,7 @@
         // FIX: this round may finish only while it is still the active round
         const myRoundId = currentRoundId;
         const finishGameRound = (gid, sc) => {
-          if (myRoundId === currentRoundId) finishRound(gid, sc);
+          if (myRoundId === currentRoundId) { finishRound(gid, sc); twistTrack('game-end', { game: gid, score: sc }); }
         };
 
         // 1. SNAKE
@@ -8339,6 +8347,7 @@
       }
 
       function navigateTo(target) {
+        twistTrack('page', { page: target });
         leaveSpecialModes();
         window.scrollTo(0, 0);
         drawerBackdrop.classList.add('hidden');
