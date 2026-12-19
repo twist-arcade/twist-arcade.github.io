@@ -77,6 +77,18 @@
     .animate-pulse-slow { animation: pulseGlow 2.4s infinite ease-in-out; }
     /* NEW: on short screens, while playing, the top bar scrolls away so the game gets the space */
     body.game-compact header { position: static !important; }
+    /* FULL SCREEN: the game fills the whole screen of any device (phone upright or sideways, tablet, computer) */
+    #gameFullShade, #gameFullExit { display: none; }
+    body.game-full { overflow: hidden; }
+    body.game-full #gameFullShade { display: block; position: fixed; inset: 0; margin: 0 !important; background: #020617; z-index: 9980; }
+    body.game-full #gameStage { position: fixed; z-index: 9990; margin: 0; padding: 6px !important; border-radius: 0.75rem; }
+    body.game-full canvas.game-canvas { max-width: none; }
+    body.game-full #gameFullExit {
+      display: flex; align-items: center; justify-content: center; position: fixed; z-index: 9995; margin: 0 !important;
+      top: max(8px, env(safe-area-inset-top)); inset-inline-end: max(8px, env(safe-area-inset-right));
+      width: 42px; height: 42px; border-radius: 9999px; font-size: 18px; font-weight: 900; color: #fff;
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.55); cursor: pointer;
+    }
   </style>
 </head>
 <body>
@@ -1112,6 +1124,7 @@
          on any screen size and any browser zoom level. */
       let gameFitObserver = null;
       function fitGameToScreen() {
+        if (document.body.classList.contains('game-full')) { fitFull(); return; }
         const box = document.getElementById('gameFitBox');
         const stage = document.getElementById('gameStage');
         if (!box || !stage) return;
@@ -1142,6 +1155,7 @@
         scrollGameIntoView();
       }
       function scrollGameIntoView() {
+        if (document.body.classList.contains('game-full')) return;
         const box = document.getElementById('gameFitBox');
         if (!box) return;
         if (document.body.classList.contains('game-compact')) {
@@ -1153,7 +1167,96 @@
       }
       window.addEventListener('resize', () => { fitGameToScreen(); scrollGameIntoView(); });
 
+      /* NEW: FULL SCREEN — a button in every game makes it fill the whole screen, like a YouTube video.
+         Real full screen where the browser allows it (Android, computers, iPad); on iPhone, where Apple
+         allows it only for videos, the game fills the whole browser window instead. It refits itself when
+         the phone turns sideways, and when the phone's keyboard opens (fast typing). */
+      const FULL_TXT = { he: 'מסך מלא', en: 'Full screen', ar: 'ملء الشاشة' };
+      const FULL_EXIT_TXT = { he: 'יציאה ממסך מלא', en: 'Exit full screen', ar: 'الخروج من ملء الشاشة' };
+      let fullPref = false;   // the player chose full screen (kept for "play again")
+      let docFsOn = false;    // the browser's own full screen is on
+      let fsExitByUs = false; // we asked the browser to leave full screen (the ✕ button), not the player's Esc / back button
+      const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+      function fitFull() {
+        const stage = document.getElementById('gameStage');
+        if (!stage) return;
+        const vv = window.visualViewport;
+        const vw = vv ? vv.width : window.innerWidth, vh = vv ? vv.height : window.innerHeight;
+        const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0;
+        stage.style.width = Math.round(Math.max(300, Math.min(vw, 640))) + 'px';
+        const natW = stage.offsetWidth, natH = stage.offsetHeight;
+        if (!natW || !natH) return;
+        const pad = 6;
+        let s = Math.min((vw - pad * 2) / natW, (vh - pad * 2) / natH, 3);
+        let cy = oy + vh / 2;
+        // keep the ✕ button off the game: if there is no free strip beside or above the game, leave one at the top
+        if ((vw - natW * s) / 2 < 50 && (vh - natH * s) / 2 < 50) {
+          s = Math.min((vw - pad * 2) / natW, (vh - pad * 2 - 52) / natH, 3);
+          cy += 26;
+        }
+        stage.style.left = (ox + vw / 2) + 'px';
+        stage.style.top = cy + 'px';
+        stage.style.transform = `translate(-50%, -50%) scale(${s})`;
+      }
+      function applyFullOverlay() {
+        const stage = document.getElementById('gameStage');
+        if (!stage) return;
+        document.body.classList.add('game-full');
+        stage.style.transformOrigin = 'center center';
+        fitFull();
+        requestAnimationFrame(fitFull);
+      }
+      function removeFullOverlay() {
+        if (!document.body.classList.contains('game-full')) return;
+        document.body.classList.remove('game-full');
+        const stage = document.getElementById('gameStage');
+        if (stage) {
+          stage.style.width = ''; stage.style.left = ''; stage.style.top = ''; stage.style.transform = '';
+          stage.style.transformOrigin = 'top center';
+        }
+        fitGameToScreen();
+      }
+      function enterGameFull() {
+        fullPref = true;
+        applyFullOverlay();
+        const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req && !fsElement()) {
+          try { const p = req.call(el, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); } catch (_) { /* full screen not allowed: the overlay still fills the window */ }
+        }
+        try { SoundEngine.click(); } catch (_) {}
+        if (typeof twistTrack === 'function') twistTrack('fullscreen', { on: true });
+      }
+      function leaveGameFull() {
+        fullPref = false;
+        removeFullOverlay();
+        if (fsElement() && !fsExitByUs) {
+          fsExitByUs = true;
+          const ex = document.exitFullscreen || document.webkitExitFullscreen;
+          try { const p = ex && ex.call(document); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+        }
+      }
+      function onFullscreenChange() {
+        const on = !!fsElement();
+        if (docFsOn && !on) {
+          if (fsExitByUs) fsExitByUs = false;               // our own ✕: already handled
+          else { fullPref = false; removeFullOverlay(); }   // left with Esc or the phone's back button
+        }
+        docFsOn = on;
+        setTimeout(fitGameToScreen, 60);
+      }
+      document.addEventListener('fullscreenchange', onFullscreenChange);
+      document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', () => { if (document.body.classList.contains('game-full')) fitFull(); });
+        window.visualViewport.addEventListener('scroll', () => { if (document.body.classList.contains('game-full')) fitFull(); });
+      }
+      window.addEventListener('orientationchange', () => { setTimeout(fitGameToScreen, 150); setTimeout(fitGameToScreen, 500); });
+      window.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && document.body.classList.contains('game-full') && !fsElement()) leaveGameFull();
+      });
+
       function clearActiveGame() {
+        removeFullOverlay();
         if (gameFitObserver) { gameFitObserver.disconnect(); gameFitObserver = null; }
         document.body.classList.remove('game-compact');
         currentRoundId++;
@@ -1528,6 +1631,7 @@
       let lobbySearchTerm = '';
 
       function renderLobby() {
+        if (fullPref || fsElement()) leaveGameFull();
         clearActiveGame();
         const container = document.getElementById('appContainer');
         const bossPct = Math.round((state.boss.hp / state.boss.maxHp) * 100);
@@ -2763,9 +2867,14 @@
                   <div class="text-xs text-slate-400">${t('bestLabel')} <strong class="text-amber-300">${state.highScores[gameId] || 0}</strong></div>
                 </div>
               </div>
-              <button id="gameExitBtn" class="btn-twist px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black text-xs">
-                ${t('backLobbyBtn')}
-              </button>
+              <div class="flex items-center gap-2">
+                <button id="gameFullBtn" class="btn-twist px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black text-xs" title="${FULL_TXT[state.lang] || FULL_TXT.en}">
+                  ⛶ <span>${FULL_TXT[state.lang] || FULL_TXT.en}</span>
+                </button>
+                <button id="gameExitBtn" class="btn-twist px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black text-xs">
+                  ${t('backLobbyBtn')}
+                </button>
+              </div>
             </div>
 
             <!-- In-Game Power-Up Bar -->
@@ -2788,6 +2897,8 @@
             <div id="gameFitBox">
               <div id="gameStage" class="twist-card p-4 sm:p-5" style="transform-origin: top center;"></div>
             </div>
+            <div id="gameFullShade"></div>
+            <button id="gameFullExit" aria-label="${FULL_EXIT_TXT[state.lang] || FULL_EXIT_TXT.en}" title="${FULL_EXIT_TXT[state.lang] || FULL_EXIT_TXT.en}">✕</button>
           </div>
         `;
 
@@ -2839,6 +2950,9 @@
         try {
           mountGameLogic(gameId, stage);
           startGameFit(stage);
+          document.getElementById('gameFullBtn').addEventListener('click', enterGameFull);
+          document.getElementById('gameFullExit').addEventListener('click', leaveGameFull);
+          if (fullPref) applyFullOverlay(); // "play again" after full screen stays full screen
         } catch (err) {
           stage.innerHTML = `<div class="text-center py-8 text-rose-400 font-black">Error loading game. <button onclick="location.reload()" class="underline">Reload</button></div>`;
         }
@@ -2851,7 +2965,7 @@
         // FIX: this round may finish only while it is still the active round
         const myRoundId = currentRoundId;
         const finishGameRound = (gid, sc) => {
-          if (myRoundId === currentRoundId) { finishRound(gid, sc); twistTrack('game-end', { game: gid, score: sc }); }
+          if (myRoundId === currentRoundId) { removeFullOverlay(); finishRound(gid, sc); twistTrack('game-end', { game: gid, score: sc }); }
         };
 
         // 1. SNAKE
@@ -8347,6 +8461,7 @@
       }
 
       function navigateTo(target) {
+        if (fullPref || fsElement()) leaveGameFull();
         twistTrack('page', { page: target });
         leaveSpecialModes();
         window.scrollTo(0, 0);
