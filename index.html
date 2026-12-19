@@ -229,7 +229,7 @@
         </nav>
       </div>
       <div class="pt-4 border-t border-slate-800 text-xs text-slate-400 text-center">
-        🌀 Twist Arcade Portal • 25 Games
+        🌀 Twist Arcade Portal • <span data-games-count>25</span> Games
       </div>
     </aside>
   </div>
@@ -768,7 +768,7 @@
       /* =========================================================================
          4. CATALOGS: 25 GAMES, PETS, FRAMES, TRAILS, THEMES
       ========================================================================= */
-      const GAMES = [
+      const ALL_GAMES = [
         { id: 'snake', icon: '🐍', cat: 'arcade', diff: '⭐⭐', rarity: 'common', name: { he: 'סנייק ניאון', en: 'Neon Snake', ar: 'ثعبان النيون' } },
         { id: 'pong', icon: '🏓', cat: 'arcade', diff: '⭐⭐', rarity: 'common', name: { he: 'פינג פונג', en: 'Cyber Paddle', ar: 'بينغ بونغ' } },
         { id: 'breakout', icon: '🧱', cat: 'arcade', diff: '⭐⭐', rarity: 'common', name: { he: 'שובר לבנים', en: 'Brick Breaker', ar: 'كاسر الطوب' } },
@@ -795,6 +795,17 @@
         { id: 'scramble', icon: '🔤', cat: 'puzzle', diff: '⭐⭐', rarity: 'epic', name: { he: 'ערבוב אותיות', en: 'Word Scramble', ar: 'ترتيب الحروف' } },
         { id: 'aim', icon: '🎯', cat: 'reflex', diff: '⭐⭐', rarity: 'legendary', name: { he: 'אימון צלפים', en: 'Aim Trainer', ar: 'تدريب القناص' } }
       ];
+      // Games that are not upgraded yet are hidden from the site (their code stays below).
+      // When a game is upgraded, take its id out of this list and it comes back everywhere.
+      const HIDDEN_GAMES = ['snake', 'dino', 'asteroids', 'tower', 'tictactoe', 'connect4', 'minesweeper', 'memory', 'simon', 'g2048',
+                            'whack', 'reaction', 'math', 'stroop', 'typing', 'guess', 'rps', 'scramble', 'aim'];
+      const GAMES = ALL_GAMES.filter(g => !HIDDEN_GAMES.includes(g.id));
+      const isShownGame = id => GAMES.some(g => g.id === id);
+      // "25" in the texts becomes the real number of games
+      Object.keys(I18N).forEach(l => ['navLobby', 'catAll', 'aboutDesc', 'heroTitle', 'searchPlaceholder', 'albumTitle'].forEach(k => {
+        if (typeof I18N[l][k] === 'string') I18N[l][k] = I18N[l][k].replace(/25/g, String(GAMES.length));
+      }));
+      document.querySelectorAll('[data-games-count]').forEach(el => { el.textContent = String(GAMES.length); });
 
       const PETS = [
         { id: 'dragon', icon: '🐉', price: 90, type: 'coins', mult: 1.15, name: { he: 'דרקון אש (+15% 🪙)', en: 'Fire Dragon (+15% 🪙)', ar: 'تنين النار (+15% 🪙)' } },
@@ -901,7 +912,7 @@
           streak: 1,
           lastLoginDate: todayKey(),
           wheelLastDate: '',
-          favorites: ['snake', 'flappy', 'g2048'],
+          favorites: ['flappy', 'breakout', 'pong'],
           highScores: {},
           puLevels: { double: 1, shield: 1, magnet: 1 },
           puVouchers: { double: 1, shield: 1, magnet: 0 },
@@ -911,7 +922,7 @@
           activeFrame: 'basic',
           unlockedTrails: ['none', 'gold'],
           activeTrail: 'gold',
-          collectedCards: ['snake'],
+          collectedCards: ['pong'],
           bankSavings: 0,
           bankLastDate: todayKey(),
           vault: { date: todayKey(), secret: rndVault, guesses: [], cracked: false, failed: false },
@@ -945,6 +956,9 @@
           if (!state.cupBracket || !Array.isArray(state.cupBracket.stages)) {
             state.cupBracket = buildCupBracket();
           }
+          // hidden games: out of the favorites, and swapped for a shown game in this week's cup
+          state.favorites = (Array.isArray(state.favorites) ? state.favorites : []).filter(isShownGame);
+          state.cupBracket.stages.forEach((st, i) => { if (!isShownGame(st.gameId)) st.gameId = GAMES[i % GAMES.length].id; });
           if (state.lastLoginDate !== todayKey()) {
             // FIX: the streak grows only on consecutive days; a missed day starts it again at 1
             const y = new Date(); y.setDate(y.getDate() - 1);
@@ -1311,7 +1325,7 @@
         stopBlitz();
         marathonQueue = null;
         if (survivalMode) clearInterval(survivalMode.iv);
-        const pool = ['snake', 'pong', 'breakout', 'invaders', 'flappy', 'dino', 'asteroids', 'crossy', 'tower', 'aim'];
+        const pool = ['snake', 'pong', 'breakout', 'invaders', 'flappy', 'dino', 'asteroids', 'crossy', 'tower', 'aim'].filter(isShownGame);
         const chosen = gameId && pool.includes(gameId) ? gameId : pool[Math.floor(Math.random() * pool.length)];
         survivalMode = {
           sec: 0,
@@ -1729,7 +1743,7 @@
                   { id: 'arcade', lbl: t('catArcade') },
                   { id: 'puzzle', lbl: t('catPuzzle') },
                   { id: 'reflex', lbl: t('catReflex') }
-                ].map(c => `
+                ].filter(c => c.id === 'all' || c.id === 'fav' || GAMES.some(g => g.cat === c.id)).map(c => `
                   <button data-cat="${c.id}" class="cat-filter-btn btn-twist shrink-0 px-3.5 py-2 rounded-xl font-black text-xs ${lobbyFilterCat === c.id ? 'accent-bg text-slate-950' : 'bg-slate-900 border border-slate-800 text-slate-300'}">
                     ${c.lbl}
                   </button>
@@ -1738,8 +1752,8 @@
               <input id="lobbySearchInput" type="search" value="${lobbySearchTerm}" placeholder="${t('searchPlaceholder')}" class="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-400 sm:w-64" />
             </section>
 
-            <!-- 25 Games Responsive Grid -->
-            <section id="gamesGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5"></section>
+            <!-- Games Responsive Grid -->
+            <section id="gamesGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3.5"></section>
           </div>
         `;
 
@@ -1800,6 +1814,7 @@
       function renderGamesGrid() {
         const grid = document.getElementById('gamesGrid');
         if (!grid) return;
+        if (!['all', 'fav'].includes(lobbyFilterCat) && !GAMES.some(g => g.cat === lobbyFilterCat)) lobbyFilterCat = 'all';
         const filtered = GAMES.filter(g => {
           if (lobbyFilterCat === 'fav' && !state.favorites.includes(g.id)) return false;
           if (lobbyFilterCat !== 'all' && lobbyFilterCat !== 'fav' && g.cat !== lobbyFilterCat) return false;
@@ -2368,7 +2383,7 @@
             <div class="flex items-center justify-between">
               <div>
                 <h1 class="text-2xl sm:text-3xl font-black text-white">${t('albumTitle')}</h1>
-                <p class="text-xs text-slate-300 mt-1">${t('albumSub')} (${state.collectedCards.length}/25)</p>
+                <p class="text-xs text-slate-300 mt-1">${t('albumSub')} (${state.collectedCards.filter(isShownGame).length}/${GAMES.length})</p>
               </div>
               <button id="albumBackBtn" class="btn-twist px-4 py-2 rounded-xl bg-slate-800 text-white font-black text-xs">${t('backLobbyBtn')}</button>
             </div>
@@ -2500,7 +2515,7 @@
                 <div class="text-xs font-black text-cyan-300 uppercase">Last ${chartSlice.length} Matches Score Trend</div>
                 <div dir="ltr" class="h-40 flex items-end justify-around gap-2 pt-4 px-2 bg-slate-950/90 rounded-2xl border border-slate-800">
                   ${chartSlice.map(m => {
-                    const g = GAMES.find(x => x.id === m.gameId) || GAMES[0];
+                    const g = ALL_GAMES.find(x => x.id === m.gameId) || GAMES[0];
                     const hPct = Math.max(12, Math.round((m.score / maxScore) * 100));
                     return `
                       <div class="flex-1 flex flex-col items-center justify-end h-full pb-2 gap-1">
@@ -2516,7 +2531,7 @@
               <!-- Chronological List -->
               <div class="space-y-2">
                 ${list.map(m => {
-                  const g = GAMES.find(x => x.id === m.gameId) || GAMES[0];
+                  const g = ALL_GAMES.find(x => x.id === m.gameId) || GAMES[0];
                   return `
                     <div class="twist-card p-3.5 flex items-center justify-between gap-3">
                       <div class="flex items-center gap-3 min-w-0">
@@ -2552,7 +2567,7 @@
           { icon: '🪙', title: 'Coin Collector', desc: 'Hold 250+ Twist Coins', unlocked: state.coins >= 250 },
           { icon: '🏆', title: 'Cup Champion', desc: 'Win the 4-stage Champion Cup', unlocked: (state.cupsWon || 0) >= 1 },
           { icon: '🐾', title: 'Pet Trainer', desc: 'Adopt an Arcade Pet', unlocked: state.unlockedPets.length >= 1 },
-          { icon: '🃏', title: 'Card Master', desc: 'Collect 10+ Sticker Cards', unlocked: state.collectedCards.length >= 10 },
+          { icon: '🃏', title: 'Card Master', desc: `Collect ${Math.min(10, GAMES.length)}+ Sticker Cards`, unlocked: state.collectedCards.length >= Math.min(10, GAMES.length) },
           { icon: '⚡', title: 'Power-Up Max', desc: 'Upgrade any Power-Up to Lv.3', unlocked: Object.values(state.puLevels).some(v => v >= 3) },
           { icon: '⚽', title: 'Penalty Champion', desc: 'Win the penalty shootout tournament', unlocked: (state.penaltyCups || 0) >= 1 }
         ];
@@ -2593,15 +2608,15 @@
                 <span class="text-4xl">🌀</span>
                 <div>
                   <h2 class="text-xl font-black text-white">TWIST ARCADE PORTAL</h2>
-                  <p class="text-xs text-amber-300 font-bold">25 Games • 3 Languages (HE / EN / AR) • Power-Up Lab • Champion Cup</p>
+                  <p class="text-xs text-amber-300 font-bold">${GAMES.length} Games • 3 Languages (HE / EN / AR) • Power-Up Lab • Champion Cup</p>
                 </div>
               </div>
               <p class="text-sm leading-relaxed text-slate-200">${t('aboutDesc')}</p>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 text-center">
-                <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-xl font-black text-amber-300">25</div><div class="text-xs text-slate-400">Games</div></div>
+                <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-xl font-black text-amber-300">${GAMES.length}</div><div class="text-xs text-slate-400">Games</div></div>
                 <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-xl font-black text-sky-300">3</div><div class="text-xs text-slate-400">Languages</div></div>
                 <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-xl font-black text-emerald-300">Lv.${state.level}</div><div class="text-xs text-slate-400">Your Level</div></div>
-                <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-xl font-black text-fuchsia-300">${state.collectedCards.length}/25</div><div class="text-xs text-slate-400">Cards</div></div>
+                <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-xl font-black text-fuchsia-300">${state.collectedCards.filter(isShownGame).length}/${GAMES.length}</div><div class="text-xs text-slate-400">Cards</div></div>
               </div>
               <div class="flex flex-wrap gap-3 pt-2">
                 <button id="aboutGoShopBtn" class="btn-twist px-4 py-2.5 rounded-xl accent-bg text-slate-950 font-black text-xs">🎟️ ${t('promoTitle')}</button>
